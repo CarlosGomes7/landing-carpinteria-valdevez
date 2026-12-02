@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { coverLayout, targetGaze, damp, FACE } from './dist/motion-math.js';
@@ -76,7 +77,33 @@ assert.equal(hostile.cfg.width, 160);
 assert.equal(hostile.cfg.height, 150);
 assert.equal(hostile.cfg.leaves, 1);
 assert(whatsappText(defaultConfig('V14'), 'https://carpinteriavaldevez.online/puertas/?m=V14').startsWith('Hola'));
-const cfgHtml = fs.readFileSync('dist/puertas/index.html', 'utf8');
+const doorDir = 'dist/puertas';
+const cfgHtmlPath = path.join(doorDir, 'index.html');
+const cfgHtml = fs.readFileSync(cfgHtmlPath, 'utf8').replaceAll('\r\n', '\n');
+// Una versión común evita mezclar módulos de dos despliegues en el navegador o la CDN.
+const resources = fs.readdirSync(doorDir).filter(name => /\.(?:js|css)$/.test(name)).sort();
+const digest = createHash('sha256');
+for (const name of resources) {
+  digest.update(name).update('\0').update(fs.readFileSync(path.join(doorDir, name), 'utf8').replaceAll('\r\n', '\n')).update('\0');
+}
+const resourceVersion = digest.digest('hex').slice(0, 12);
+const assetUrl = name => `/puertas/${name}?v=${resourceVersion}`;
+const imports = Object.fromEntries(resources.filter(name => name.endsWith('.js') && name !== 'configurator.js')
+  .map(name => [`/puertas/${name}`, assetUrl(name)]));
+const versionedTags = [
+  '  <!-- Recursos versionados del configurador -->',
+  `  <link rel="stylesheet" href="${assetUrl('configurator.css')}">`,
+  '  <script type="importmap">', JSON.stringify({ imports }, null, 2).replace(/^/gm, '  '), '  </script>',
+  `  <script type="module" src="${assetUrl('configurator.js')}"></script>`,
+  '  <!-- Fin de recursos versionados -->',
+].join('\n');
+const tagsBlock = /  <!-- Recursos versionados del configurador -->[\s\S]*?  <!-- Fin de recursos versionados -->/;
+assert.match(cfgHtml, tagsBlock, 'Falta el bloque de recursos del configurador');
+if (process.argv.includes('--versionar-puertas')) {
+  fs.writeFileSync(cfgHtmlPath, cfgHtml.replace(tagsBlock, () => versionedTags));
+} else {
+  assert.ok(cfgHtml.includes(versionedTags), 'Actualiza la versión de los recursos con node verify.mjs --versionar-puertas');
+}
 const cfgIds = [...cfgHtml.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
 assert.equal(new Set(cfgIds).size, cfgIds.length, 'ID duplicado en el configurador');
 assert.match(cfgHtml, /lang="es"/);

@@ -23,8 +23,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600&family=Libre+Caslon+Display&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/puertas/configurator.css">
-  <script type="module" src="/puertas/configurator.js"></script>
+  <!-- Recursos versionados del configurador -->
+  <link rel="stylesheet" href="/puertas/configurator.css?v=11fa66f2ebb0">
+  <script type="importmap">
+  {
+    "imports": {
+      "/puertas/ai-photo.js": "/puertas/ai-photo.js?v=11fa66f2ebb0",
+      "/puertas/catalog.js": "/puertas/catalog.js?v=11fa66f2ebb0",
+      "/puertas/door3d.js": "/puertas/door3d.js?v=11fa66f2ebb0",
+      "/puertas/render-parts.js": "/puertas/render-parts.js?v=11fa66f2ebb0",
+      "/puertas/render.js": "/puertas/render.js?v=11fa66f2ebb0",
+      "/puertas/samples.js": "/puertas/samples.js?v=11fa66f2ebb0",
+      "/puertas/scenes.js": "/puertas/scenes.js?v=11fa66f2ebb0",
+      "/puertas/stage.js": "/puertas/stage.js?v=11fa66f2ebb0",
+      "/puertas/state.js": "/puertas/state.js?v=11fa66f2ebb0"
+    }
+  }
+  </script>
+  <script type="module" src="/puertas/configurator.js?v=11fa66f2ebb0"></script>
+  <!-- Fin de recursos versionados -->
 </head>
 <body class="cfg-page">
   <a class="skip-link" href="#cfg-form">Ir al configurador</a>

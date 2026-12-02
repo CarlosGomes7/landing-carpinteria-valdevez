@@ -43,6 +43,8 @@ Comparación visual e interacciones: `design-qa.md` y capturas en `output/`.
 - `dist/puertas/render.js` y `render-parts.js`: dibujo SVG en centímetros, con textura fotográfica de la madera y relieve iluminado.
 - `dist/puertas/configurator.js` y `configurator.css`: interfaz.
 
+Al modificar el JavaScript o el CSS de `dist/puertas/`, ejecuta `node verify.mjs --versionar-puertas` e incluye el HTML actualizado en el commit. El configurador usa la misma versión en la hoja de estilos y en todas las importaciones para que los visitantes que regresan reciban los archivos del mismo despliegue.
+
 ### Ambientes fotográficos
 
 La vista «Ambientes» muestra la puerta configurada dentro de 3 fotos: entrada de apartamento, dormitorio y oficina para puertas sencillas; entrada de casa, salón y sala de reuniones para dobles o anchas (proporción mayor a 0,6). Las fotos son ilustrativas, generadas con IA (Figma, archivo «Valdevez · Imágenes configurador de puertas»), con el vano pintado de magenta. La vista «Plano con medidas» conserva el dibujo con cotas.
