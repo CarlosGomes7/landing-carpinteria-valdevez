@@ -89,6 +89,20 @@ for (const model of [...MODELS, LIBRE]) {
   assert.doesNotMatch(svg, /NaN|undefined/, `Render fotográfico inválido en ${model.id}`);
   assert.match(svg, /preserveAspectRatio="none"/);
 }
-console.log(`PASS: configurador con ${MODELS.length} modelos, ${renders} renders SVG, ${scenes.length} ambientes, texturas, URL compartible y entradas inválidas.`);
+// La mirilla nunca cae sobre un vidrio: en cada modelo con vidrio (arriba o en todos los tableros) queda en madera o no se dibuja.
+let peepholes = 0;
+for (const model of [...MODELS, LIBRE]) {
+  for (const glassScope of ['top', 'all']) {
+    const svg = renderDoor(normalize({ ...defaultConfig(model.id), glass: 'esmerilado', glassScope, peephole: true }), { photo: true, uid: 'mi' });
+    const panes = [...svg.matchAll(/<path d="M([\d.]+) ([\d.]+)H([\d.]+)V([\d.]+)H[\d.]+Z" fill="url\(#mi-g[et]\)"\/>/g)].map(m => m.slice(1).map(Number));
+    const hole = /<circle cx="([\d.]+)" cy="([\d.]+)" r="\.5" fill="#111"\/>/.exec(svg);
+    if (!hole) continue;
+    peepholes++;
+    const [hx, hy] = [Number(hole[1]), Number(hole[2])];
+    for (const [x1, y1, x2, y2] of panes) assert(!(hx > x1 && hx < x2 && hy > y1 && hy < y2), `Mirilla sobre el vidrio en ${model.id} (${glassScope})`);
+  }
+}
+assert(peepholes > 0, 'No se dibujó ninguna mirilla');
+console.log(`PASS: configurador con ${MODELS.length} modelos, ${renders} renders SVG, ${scenes.length} ambientes, texturas, mirilla en madera (${peepholes} casos), URL compartible y entradas inválidas.`);
 
 console.log('PASS: 5 viewport coordinate mappings, bidirectional gaze, damping, anchors, local assets, WhatsApp links, Spanish metadata and motion preference hooks.');

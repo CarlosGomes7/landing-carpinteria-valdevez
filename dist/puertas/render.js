@@ -29,7 +29,7 @@ export function renderDoor(cfg, opts = {}) {
   const photo = !thumb && !!opts.photo;
   const ctx = {
     uid, thumb, tone, cfg, model, k: thumb ? 2.4 : 1, caps: capabilities(cfg), vector, tex, photo,
-    V: [], H: [], over: [], braces: [], hw: [], clips: [], gaps: [], R: tex ? [] : null,
+    V: [], H: [], over: [], braces: [], hw: [], clips: [], gaps: [], R: tex ? [] : null, glassRects: [],
   };
   const layout = buildLayout(cfg);
   const leafW = W / cfg.leaves;
@@ -136,6 +136,7 @@ function drawLeaf(ctx, layout, x0, lw, H, st, mirror) {
   const first = ctx.gaps.length === 0;
   layoutNode(ctx, layout, inner, st ? Math.max(4, st * 0.75) : 0, mirror, 0, cells, first);
   const glassy = glassCells(ctx, cells);
+  glassy.forEach(cell => ctx.glassRects.push(cell));
   cells.forEach(cell => drawCell(ctx, cell, mirror, glassy.has(cell)));
   if (ctx.model.overlay) drawBraces(ctx, inner, Math.max(st, 9) * 0.95, mirror);
   ctx.over.push(rect(x0, 0, lw, H, `fill="none" stroke="#000" stroke-opacity=".38" stroke-width="${f(0.45 * ctx.k)}"`));
@@ -373,6 +374,22 @@ function drawFrame(ctx, W, H, fw) {
   );
 }
 
+/**
+ * Mirilla a la altura de los ojos (~152 cm del piso), centrada en la hoja y siempre en madera maciza:
+ * si ahí hay vidrio, busca el montante o travesaño más cercano; si toda la hoja es vidriada, no la pone.
+ */
+function peepholeSpot(ctx, leafWidth, H) {
+  const margin = 2;
+  const inGlass = (x, y) => ctx.glassRects.some(r => x > r.x - margin && x < r.x + r.w + margin && y > r.y - margin && y < r.y + r.h + margin);
+  const cx = leafWidth / 2;
+  for (let y = H - Math.min(152, H * 0.72); y <= H * 0.6; y += 6) {
+    for (let d = 0; d <= leafWidth / 2 - 3; d += 2) {
+      for (const x of d ? [cx - d, cx + d] : [cx]) if (!inGlass(x, y)) return [x, y];
+    }
+  }
+  return null;
+}
+
 function drawHardware(ctx, W, H, st, leafW) {
   const { cfg, model, uid, thumb } = ctx;
   const y = H - Math.min(100, H * 0.5);
@@ -393,6 +410,9 @@ function drawHardware(ctx, W, H, st, leafW) {
   if (!model.track && !model.pivot) {
     hingeXs.forEach(x => [18, H / 2 - 4.5, H - 27].forEach(hy => ctx.hw.push(hinge(uid, x, hy))));
   }
-  if (cfg.peephole) ctx.hw.push(peephole(uid, cfg.leaves === 1 ? W / 2 : leafW / 2, H - Math.min(152, H * 0.72)));
+  if (cfg.peephole) {
+    const spot = peepholeSpot(ctx, cfg.leaves === 1 ? W : leafW, H);
+    if (spot) ctx.hw.push(peephole(uid, spot[0], spot[1]));
+  }
   if (model.track && !ctx.photo) ctx.hw.push(track(uid, W));
 }

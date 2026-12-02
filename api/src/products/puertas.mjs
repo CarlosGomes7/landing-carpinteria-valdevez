@@ -91,14 +91,14 @@ function describeHardware(cfg) {
   const model = getModel(cfg.model);
   const where = cfg.leaves === 1 ? `on the ${cfg.side === 'd' ? 'right' : 'left'} edge` : 'at the centre meeting stiles, one per leaf';
   const items = [`${METAL_EN[cfg.metal]} ${HANDLE_EN[cfg.handle]} ${where}`];
-  if (cfg.peephole) items.push('a small door viewer (peephole) at eye level');
+  if (cfg.peephole) items.push('a small door viewer (peephole) at eye level, set in solid wood and never in the glass, exactly where the design drawing shows it');
   if (model.track) items.push('the door hangs as a sliding barn door from a slim matte black steel rail with two rollers just above the opening');
   else if (!model.pivot) items.push(cfg.leaves === 1 ? 'discreet hinges on the opposite edge' : 'discreet hinges on the outer edges');
   return items.join('; ');
 }
 
 /** Versión del prompt: forma parte de la clave de caché, así un cambio de prompt no reutiliza fotos viejas. */
-export const PROMPT_VERSION = 'v5';
+export const PROMPT_VERSION = 'v6';
 const thicknessOf = cfg => (getModel(cfg.model).cat === 'entrada' ? 5.5 : 4.5);
 const cm = n => `${String(n).replace('.', ',')} cm`;
 

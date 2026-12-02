@@ -69,34 +69,40 @@ export function drawDoor3d(g, cw, ch, cfg, assets, angle, dpr = 1) {
   g.fill();
   g.restore();
 
-  // Cara visible del canto (derecho o izquierdo) y frente, dibujados por franjas
-  const strips = (img, sx0, sw0, p0, p1, n, shadeFrom, shadeTo) => {
+  // Cara visible del canto (derecho o izquierdo) y frente: la imagen se dibuja por franjas verticales
+  // (perspectiva) y la sombra va encima como un único degradado, para que no queden rayas entre franjas.
+  const strips = (img, sx0, sw0, at, n) => {
     for (let i = 0; i < n; i++) {
       const a = i / n;
       const b = (i + 1) / n;
-      const q0 = p0(a);
-      const q1 = p1(b);
-      const x0 = q0[0];
-      const x1 = q1[0];
+      const q0 = at(a);
+      const q1 = at(b);
       const top = Math.min(q0[1], q1[1]);
       const bot = Math.max(q0[2], q1[2]);
-      g.drawImage(img, sx0 + sw0 * a, 0, Math.max(1, sw0 / n), img.height, Math.min(x0, x1), top, Math.abs(x1 - x0) + 0.8, bot - top);
-      const k = shadeFrom + (shadeTo - shadeFrom) * ((a + b) / 2);
-      if (k > 0) { g.fillStyle = `rgba(20,12,6,${k.toFixed(3)})`; g.fillRect(Math.min(x0, x1), top, Math.abs(x1 - x0) + 0.8, bot - top); }
+      g.drawImage(img, sx0 + sw0 * a, 0, Math.max(1, sw0 / n), img.height, Math.min(q0[0], q1[0]), top, Math.abs(q1[0] - q0[0]) + 0.6, bot - top);
     }
   };
-  const column = (x, z) => () => { const t = proj([x, -H / 2, z]); const b = proj([x, H / 2, z]); return [t[0], t[1], b[1]]; };
+  const shadeFace = (corners, from, to) => {
+    const [tl, tr, br, bl] = corners.map(proj);
+    const grad = g.createLinearGradient(tl[0], 0, tr[0], 0);
+    grad.addColorStop(0, `rgba(20,12,6,${from})`);
+    grad.addColorStop(1, `rgba(20,12,6,${to})`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(tl[0], tl[1]); g.lineTo(tr[0], tr[1]); g.lineTo(br[0], br[1]); g.lineTo(bl[0], bl[1]);
+    g.closePath();
+    g.fill();
+  };
+  const column = (x, z) => { const t = proj([x, -H / 2, z]); const b = proj([x, H / 2, z]); return [t[0], t[1], b[1]]; };
   const edgeX = angle >= 0 ? W / 2 : -W / 2;
   const edgeVisible = Math.abs(angle) > 2;
   const drawEdge = () => {
-    const n = 12;
-    const at = u => column(edgeX, u * T)();
-    strips(assets.wood, 0, assets.wood.width * 0.08, at, at, n, 0.32, 0.42);
+    strips(assets.wood, 0, assets.wood.width * 0.08, u => column(edgeX, u * T), 12);
+    shadeFace([[edgeX, -H / 2, 0], [edgeX, -H / 2, T], [edgeX, H / 2, T], [edgeX, H / 2, 0]], 0.32, 0.42);
   };
   const drawFront = () => {
-    const n = Math.max(60, Math.round(W * 1.6));
-    const at = u => column(-W / 2 + u * W, 0)();
-    strips(assets.front, 0, assets.front.width, at, at, n, angle >= 0 ? 0.12 : 0, angle >= 0 ? 0 : 0.12);
+    strips(assets.front, 0, assets.front.width, u => column(-W / 2 + u * W, 0), Math.max(60, Math.round(W * 1.6)));
+    shadeFace([[-W / 2, -H / 2, 0], [W / 2, -H / 2, 0], [W / 2, H / 2, 0], [-W / 2, H / 2, 0]], angle >= 0 ? 0.12 : 0, angle >= 0 ? 0 : 0.12);
   };
   if (edgeVisible) drawEdge();
   drawFront();
