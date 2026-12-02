@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Preparar FFmpeg para las pruebas de la marca de agua
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Pruebas (OpenRouter simulado, sin gastar créditos)
         run: npm test
         working-directory: api

@@ -11,7 +11,7 @@ ENV AI_CACHE_DIR=/app/data/ai-cache
 # OPENROUTER_API_KEY, ALLOWED_ORIGINS y los límites se definen en las variables de entorno de EasyPanel (ver env.example).
 COPY package.json ./
 COPY src ./src
-RUN mkdir -p /app/data && chown node:node /app/data
+RUN apk add --no-cache ffmpeg && mkdir -p /app/data && chown node:node /app/data
 
 USER node
 

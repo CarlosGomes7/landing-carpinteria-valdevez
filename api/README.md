@@ -8,7 +8,7 @@ Servicio Node.js (sin dependencias de npm) que crea fotos realistas con IA para 
 |---|---|---|
 | GET | `/health` | `{ ok: true }`: comprobación de salud para EasyPanel |
 | GET | `/api/ai/status` | `{ enabled }`: la landing muestra «Ver foto realista» solo si es `true` |
-| POST | `/api/ai/foto` | `{ image, cached }` a partir de `{ product, config, scene, image, door }` |
+| POST | `/api/ai/foto` | `{ image, cached, watermarked: true }` con la foto WebP sellada, a partir de `{ product, config, scene, image, door }` |
 
 `config` es la misma consulta que comparte el configurador (por ejemplo `m=V09&w=caoba`) y `scene` el ambiente o `estudio`. El navegador envía dos JPEG:
 
@@ -25,6 +25,8 @@ Así el modelo tiene que construir y fotografiar la puerta dentro del vano, en l
 - **Errores:** los errores del proveedor no exponen detalles ni la clave al visitante.
 
 ## Local
+
+La API necesita FFmpeg con el codificador WebP en el PATH para grabar el sello oficial en los píxeles. Docker lo instala al construir la imagen. La caché conserva la generación original de forma privada. La primera consulta a una foto antigua prepara su copia con marca sin volver a llamar a OpenRouter.
 
 ```bash
 cp env.example .env      # y completar OPENROUTER_API_KEY

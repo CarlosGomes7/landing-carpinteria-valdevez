@@ -15,7 +15,14 @@ export function createImageCache(dir) {
     },
     async set(key, value) {
       await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(fileFor(key), JSON.stringify(value));
+      const target = fileFor(key);
+      const temporary = target + '.' + crypto.randomUUID() + '.tmp';
+      try {
+        await fs.writeFile(temporary, JSON.stringify(value));
+        await fs.rename(temporary, target);
+      } finally {
+        await fs.rm(temporary, { force: true });
+      }
     },
   };
 }

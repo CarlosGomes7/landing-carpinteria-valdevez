@@ -218,6 +218,8 @@ function sceneSurface(scene, cfg, height) {
       const [x, y, w, h] = sample.leaf;
       const canvas = newCanvas(w, h);
       canvas.getContext('2d').drawImage(image, x, y, w, h, 0, 0, w, h);
+      // El emblema está dentro de la hoja en las dos muestras publicadas.
+      canvas.dataset.watermarked = 'true';
       return canvas;
     }).catch(error => { sampleFaces.delete(sample.src); throw error; });
     sampleFaces.set(sample.src, face);
@@ -258,6 +260,7 @@ export async function sceneCanvas(scene, cfg, { width = 1400, height = 1050, foc
   const [photo, front] = await Promise.all([scenePhoto(scene), sceneSurface(scene, cfg, 1400)]);
   const canvas = newCanvas(width, height);
   paint(canvas, photo, scene, cfg, front, focus);
+  if (front.dataset.watermarked === 'true') canvas.dataset.watermarked = 'true';
   return canvas;
 }
 

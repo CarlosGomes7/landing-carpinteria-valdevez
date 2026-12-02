@@ -1,4 +1,31 @@
 // Las muestras preparadas se abren al instante. Otras configuraciones usan la API de fotos.
+import { WATERMARK } from './watermark.js';
+
+let sealImage;
+export async function drawWatermark(context, x, y, width, height) {
+  if (!sealImage) {
+    const img = new Image();
+    img.src = `/puertas/${WATERMARK.file}`;
+    sealImage = img.decode().then(() => img).catch(error => { sealImage = undefined; throw error; });
+  }
+  const seal = await sealImage;
+  const w = Math.min(width, height) * WATERMARK.width;
+  const h = w * seal.naturalHeight / seal.naturalWidth;
+  context.drawImage(seal, x + (width - w) / 2, y + height * WATERMARK.centerY - h / 2, w, h);
+}
+
+// Compatibilidad durante un despliegue con la API anterior: la foto también sale sellada.
+async function brandLegacyPhoto(source) {
+  const image = new Image();
+  image.src = source;
+  await image.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight });
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0);
+  await drawWatermark(ctx, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
+}
+
 export function apiBase(loc = location, doc = document) {
   if (['localhost', '127.0.0.1'].includes(loc.hostname)) return `${loc.protocol}//${loc.hostname}:8787`;
   return (doc.querySelector('meta[name="valdevez-api"]')?.content || '').replace(/\/+$/, '');
@@ -36,8 +63,9 @@ export function initAiPhoto({ button, dialog, getCfg, getInputs, getSample, getQ
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.image) throw Error(data.error || 'No pudimos crear la foto ahora.');
-    const ext = data.image.startsWith('data:image/webp') ? 'webp' : data.image.startsWith('data:image/png') ? 'png' : 'jpg';
-    return { src: data.image, scene: inputs.scene.id, ext };
+    const src = data.watermarked === true ? data.image : await brandLegacyPhoto(data.image);
+    const ext = src.startsWith('data:image/webp') ? 'webp' : src.startsWith('data:image/png') ? 'png' : 'jpg';
+    return { src, scene: inputs.scene.id, ext };
   }
 
   button.addEventListener('click', async () => {
@@ -47,6 +75,7 @@ export function initAiPhoto({ button, dialog, getCfg, getInputs, getSample, getQ
     const sample = getSample();
     quote.href = getQuoteUrl();
     actions.hidden = true;
+    download.removeAttribute('href');
     note.textContent = '';
     dialog.dataset.state = 'loading';
     view.innerHTML = `<div class="ai-loading" role="status"><span class="ai-spinner" aria-hidden="true"></span><strong>${sample ? 'Abriendo tu foto…' : 'Creando tu foto realista…'}</strong></div>`;

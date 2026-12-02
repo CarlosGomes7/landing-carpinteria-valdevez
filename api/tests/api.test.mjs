@@ -5,8 +5,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createApi, jpegSize } from '../src/api.mjs';
 import { buildDoorPrompt, puertas } from '../src/products/puertas.mjs';
+import { createImageCache } from '../src/lib/cache.mjs';
+import { watermarkPhoto } from '../src/lib/watermark.mjs';
+import { WATERMARK } from '../src/shared/puertas/watermark.js';
 
 /** JPEG mínimo: solo cabeceras (SOI + APP0 + SOF0) con las dimensiones pedidas. */
 function fakeJpeg(width, height) {
@@ -15,7 +19,13 @@ function fakeJpeg(width, height) {
   return `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.alloc(64)]).toString('base64')}`;
 }
 
-const OUTPUT = `data:image/png;base64,${Buffer.from('imagen-generada').toString('base64')}`;
+function testPhoto(type = 'png', width = 240, height = 320) {
+  const codec = { jpeg: 'mjpeg', png: 'png', webp: 'libwebp' }[type];
+  const image = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=0x593c2d:s=${width}x${height}`,
+    '-frames:v', '1', '-threads', '1', '-c:v', codec, '-f', 'image2pipe', 'pipe:1']);
+  return `data:image/${type};base64,${image.toString('base64')}`;
+}
+const OUTPUT = testPhoto();
 
 function mockOpenRouter(handler) {
   const calls = [];
@@ -74,7 +84,10 @@ test('genera la foto con el prompt del diseño y la guarda en caché', async () 
   const mock = mockOpenRouter();
   const app = await startApi({ ...KEY, OPENROUTER_IMAGE_MODEL: 'modelo/prueba' }, mock.fetchImpl);
   const first = await (await app.post(valid)).json();
-  assert.deepEqual(first, { image: OUTPUT, cached: false });
+  assert.equal(first.cached, false);
+  assert.equal(first.watermarked, true);
+  assert.match(first.image, /^data:image\/webp;base64,/);
+  assert.notEqual(first.image, OUTPUT);
   assert.equal(mock.calls.length, 1);
   const { body, headers } = mock.calls[0];
   assert.equal(body.model, 'modelo/prueba');
@@ -89,8 +102,69 @@ test('genera la foto con el prompt del diseño y la guarda en caché', async () 
   assert.equal(body.image_config.aspect_ratio, '3:4', 'foto vertical en los ambientes');
   const second = await (await app.post(valid)).json();
   assert.equal(second.cached, true);
+  assert.equal(second.image, first.image);
   assert.equal(mock.calls.length, 1, 'el mismo diseño no se vuelve a pagar');
   await app.close();
+});
+
+test('el sello cambia los píxeles sobre la puerta y conserva el tamaño en PNG, JPEG y WebP', async () => {
+  const rgb = url => execFileSync('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', '-frames:v', '1', '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'],
+    { input: Buffer.from(url.split(',')[1], 'base64') });
+  for (const [format, width, height] of [['png', 300, 480], ['jpeg', 480, 300], ['webp', 320, 320]]) {
+    const raw = testPhoto(format, width, height);
+    const before = rgb(raw), after = rgb(await watermarkPhoto(raw));
+    assert.equal(after.length, width * height * 3);
+    let seen = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = 3 * (y * width + x);
+      if (Math.abs(before[i] - after[i]) < 20) continue;
+      assert(Math.abs(x - width / 2) <= Math.min(width, height) * WATERMARK.width / 2 + 4);
+      assert(Math.abs(y - height * WATERMARK.centerY) <= Math.min(width, height) * WATERMARK.width / 2 + 4);
+      seen++;
+    }
+    assert(seen > 500, `El sello no es visible en ${format}`);
+  }
+});
+
+test('sella la caché anterior sin llamar al modelo ni aplicar dos veces la marca', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'valdevez-marca-'));
+  const model = 'prueba/cache-anterior';
+  const key = `${model}|${puertas.cacheKey(puertas.parse(valid.config), valid.scene)}`;
+  await createImageCache(dir).set(key, { image: OUTPUT, model });
+  const mock = mockOpenRouter();
+  const app = await startApi({ ...KEY, AI_CACHE_DIR: dir, OPENROUTER_IMAGE_MODEL: model }, mock.fetchImpl);
+  t.after(() => app.close());
+  const first = await (await app.post(valid)).json();
+  assert.equal(first.cached, true);
+  assert.equal(first.watermarked, true);
+  assert.notEqual(first.image, OUTPUT);
+  assert.deepEqual(await (await app.post(valid)).json(), first);
+  assert.equal(mock.calls.length, 0);
+});
+
+test('dos solicitudes simultáneas del mismo diseño pagan una sola generación', async t => {
+  const mock = mockOpenRouter();
+  const app = await startApi({ ...KEY, AI_MAX_CONCURRENT: '1', AI_PER_IP_HOURLY: '1' }, mock.fetchImpl);
+  t.after(() => app.close());
+  const requests = await Promise.all([app.post(valid), app.post(valid)]);
+  assert.deepEqual(requests.map(r => r.status), [200, 200]);
+  const [a, b] = await Promise.all(requests.map(r => r.json()));
+  assert.equal(a.image, b.image);
+  assert.notEqual(a.cached, b.cached);
+  assert.equal(mock.calls.length, 1);
+});
+
+test('si el sellado falla, conserva la generación y no entrega la original', async t => {
+  const broken = 'data:image/png;base64,YWJj';
+  const mock = mockOpenRouter(() => new Response(JSON.stringify({ choices: [{ message: { images: [{ image_url: { url: broken } }] } }] })));
+  const app = await startApi(KEY, mock.fetchImpl);
+  t.after(() => app.close());
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await app.post(valid);
+    assert.equal(response.status, 500);
+    assert.equal((await response.json()).image, undefined);
+  }
+  assert.equal(mock.calls.length, 1);
 });
 
 test('rechaza entradas inválidas antes de gastar', async () => {
@@ -209,11 +283,13 @@ test('salud y rutas desconocidas', async () => {
 });
 
 test('la copia del catálogo en la API coincide con la de la landing', { skip: !fs.existsSync(new URL('../../dist/puertas/catalog.js', import.meta.url)) }, () => {
-  for (const file of ['catalog.js', 'state.js']) {
+  for (const file of ['catalog.js', 'state.js', 'watermark.js']) {
     const landing = fs.readFileSync(new URL(`../../dist/puertas/${file}`, import.meta.url), 'utf8');
     const api = fs.readFileSync(new URL(`../src/shared/puertas/${file}`, import.meta.url), 'utf8');
     assert.equal(api, landing, `${file} desactualizado: ejecuta "npm run sync:catalog" en api/`);
   }
+  assert.deepEqual(fs.readFileSync(new URL(`../../dist/puertas/${WATERMARK.file}`, import.meta.url)),
+    fs.readFileSync(new URL(`../src/shared/puertas/${WATERMARK.file}`, import.meta.url)));
 });
 
 test('el estudio 3D usa una maqueta horizontal 4:3', async () => {

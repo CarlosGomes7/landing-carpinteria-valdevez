@@ -10,7 +10,7 @@ import {
 import { renderDoor } from './render.js';
 import { createStage } from './stage.js';
 import { loadScenes, scenesFor, preferredScene, mountScene, textureData, TEXTURES } from './scenes.js';
-import { initAiPhoto } from './ai-photo.js';
+import { drawWatermark, initAiPhoto } from './ai-photo.js';
 import { PHOTO_SAMPLES } from './samples.js';
 
 const PHONE = '584140331941';
@@ -263,7 +263,9 @@ async function downloadImage() {
     const g = canvas.getContext('2d');
     g.fillStyle = '#f8f5ee';
     g.fillRect(0, 0, canvas.width, canvas.height);
-    g.drawImage(art, (canvas.width - w) / 2, 0, w, h);
+    const left = (canvas.width - w) / 2;
+    g.drawImage(art, left, 0, w, h);
+    if (art.dataset.watermarked !== 'true') await drawWatermark(g, left, 0, w, h);
     const model = getModel(design.model);
     g.fillStyle = '#2c211b';
     g.font = '400 46px "Libre Caslon Display", Georgia, serif';

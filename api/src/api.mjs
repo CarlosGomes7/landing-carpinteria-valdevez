@@ -7,6 +7,8 @@ import path from 'node:path';
 import { HttpError, sendJson, readJson, clientIp } from './lib/http.mjs';
 import { createRateLimiter } from './lib/rate-limit.mjs';
 import { createImageCache } from './lib/cache.mjs';
+import { watermarkPhoto } from './lib/watermark.mjs';
+import { WATERMARK } from './shared/puertas/watermark.js';
 import { generateImage as openRouterImage, ProviderError } from './ai/openrouter.mjs';
 import { PRODUCTS } from './products/index.mjs';
 
@@ -68,6 +70,7 @@ export function createApi({ env = process.env, fetchImpl = fetch, now = () => Da
   });
   const cache = createImageCache(path.resolve(env.AI_CACHE_DIR || 'data/ai-cache'));
   const maxConcurrent = Number(env.AI_MAX_CONCURRENT || 3);
+  const pending = new Map();
   let running = 0;
 
   /** Origen permitido: está en ALLOWED_ORIGINS. Sin cabecera Origin (curl, servidor a servidor) no aplica CORS. */
@@ -101,35 +104,60 @@ export function createApi({ env = process.env, fetchImpl = fetch, now = () => Da
     const doorSheet = decodeDoorSheet(body.door);
     const key = `${model}|${product.cacheKey(cfg, body.scene)}`;
 
-    const cached = await cache.get(key);
-    if (cached) return sendJson(res, 200, { image: cached.image, cached: true });
+    const markedKey = `${WATERMARK.file}|${key}`;
+    const ready = await cache.get(markedKey);
+    const respond = (image, cached) => sendJson(res, 200, { image, cached, watermarked: true });
+    if (ready?.image) return respond(ready.image, true);
+    // Dos visitantes que eligen el mismo diseño comparten generación y sellado.
+    if (pending.has(key)) return respond((await pending.get(key)).image, true);
 
-    const ip = clientIp(req, env.TRUST_PROXY === '1');
-    const allowance = limiter.check(ip);
-    if (!allowance.ok) {
-      res.setHeader('Retry-After', String(allowance.retryAfter));
-      throw new HttpError(429, allowance.reason === 'daily'
-        ? 'Hoy ya se crearon muchas fotos. Vuelve a intentarlo mañana o escríbenos por WhatsApp.'
-        : 'Creaste varias fotos seguidas. Espera un rato antes de pedir otra.');
-    }
-    if (running >= maxConcurrent) throw new HttpError(503, 'Estamos creando otras fotos. Intenta en unos segundos.');
-
-    running += 1;
+    const job = prepare();
+    pending.set(key, job);
     try {
-      limiter.consume(ip);
-      const result = await openRouterImage({
-        apiKey, model, fetchImpl, prompt: product.prompt(cfg, body.scene), images: [reference, doorSheet], aspectRatio: aspect, imageSize: env.AI_IMAGE_SIZE, siteUrl: env.SITE_URL,
-      });
-      await cache.set(key, { image: result.image, model: result.model, createdAt: new Date(now()).toISOString() });
-      return sendJson(res, 200, { image: result.image, cached: false });
-    } catch (error) {
-      if (error instanceof ProviderError) {
-        log.error(`[ai] ${error.message}`);
-        throw new HttpError(502, 'No pudimos crear la foto ahora. Intenta de nuevo en unos minutos.');
-      }
-      throw error;
+      const { image, cached } = await job;
+      return respond(image, cached);
     } finally {
-      running -= 1;
+      pending.delete(key);
+    }
+
+    async function prepare() {
+      // Conserva la clave original para aprovechar también las fotos pagadas antes de incorporar el sello.
+      const original = await cache.get(key);
+      const ip = clientIp(req, env.TRUST_PROXY === '1');
+      if (!original) {
+        const allowance = limiter.check(ip);
+        if (!allowance.ok) {
+          res.setHeader('Retry-After', String(allowance.retryAfter));
+          throw new HttpError(429, allowance.reason === 'daily'
+            ? 'Hoy ya se crearon muchas fotos. Vuelve a intentarlo mañana o escríbenos por WhatsApp.'
+            : 'Creaste varias fotos seguidas. Espera un rato antes de pedir otra.');
+        }
+      }
+      if (running >= maxConcurrent) throw new HttpError(503, 'Estamos creando otras fotos. Intenta en unos segundos.');
+
+      running += 1;
+      try {
+        let image = original?.image;
+        if (!original) {
+          limiter.consume(ip);
+          const result = await openRouterImage({
+            apiKey, model, fetchImpl, prompt: product.prompt(cfg, body.scene), images: [reference, doorSheet], aspectRatio: aspect, imageSize: env.AI_IMAGE_SIZE, siteUrl: env.SITE_URL,
+          });
+          image = result.image;
+          await cache.set(key, { image, model: result.model, createdAt: new Date(now()).toISOString() });
+        }
+        const marked = await watermarkPhoto(image);
+        await cache.set(markedKey, { image: marked });
+        return { image: marked, cached: !!original };
+      } catch (error) {
+        if (error instanceof ProviderError) {
+          log.error(`[ai] ${error.message}`);
+          throw new HttpError(502, 'No pudimos crear la foto ahora. Intenta de nuevo en unos minutos.');
+        }
+        throw error;
+      } finally {
+        running -= 1;
+      }
     }
   }
 

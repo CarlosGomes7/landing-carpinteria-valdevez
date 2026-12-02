@@ -43,6 +43,8 @@ Comparación visual e interacciones: `design-qa.md` y capturas en `output/`.
 - `dist/puertas/render.js` y `render-parts.js`: dibujo SVG en centímetros, con textura fotográfica de la madera y relieve iluminado.
 - `dist/puertas/configurator.js` y `configurator.css`: interfaz.
 
+Las fotos de IA y las descargas en ambiente, 3D y plano llevan el sello oficial de Carpintería Valdevez sobre la puerta. Las muestras V30 y V46 ya incluyen el sello en el propio WebP.
+
 Al modificar el JavaScript o el CSS de `dist/puertas/`, ejecuta `node verify.mjs --versionar-puertas` e incluye el HTML actualizado en el commit. El configurador usa la misma versión en la hoja de estilos y en todas las importaciones para que los visitantes que regresan reciban los archivos del mismo despliegue.
 
 ### Ambientes fotográficos

@@ -112,7 +112,7 @@ for (const m of cfgHtml.matchAll(/(?:src|href)="(\/[^"#?]*)"/g)) assert(fs.exist
 const scenes = JSON.parse(fs.readFileSync('dist/puertas/escenas/scenes.json', 'utf8'));
 for (const sample of Object.values(PHOTO_SAMPLES)) {
   const cfg = parseConfig(sample.config).cfg;
-  assert(fs.existsSync(path.join('dist', sample.src)));
+  assert(fs.existsSync(path.join('dist', sample.src.split('?')[0])));
   assert.equal(matchingSample({ ...cfg, qty: 3 }), sample);
   assert.equal(matchingSample({ ...cfg, side: 'i' }), null);
   assert.equal(matchingSample({ ...cfg, width: cfg.width + 1 }), null);
