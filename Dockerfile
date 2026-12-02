@@ -6,7 +6,7 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=4173
 
-# The site is static and has no runtime dependencies.
+# The site is static and has no runtime dependencies. The API is a separate service in api/.
 COPY package.json ./
 COPY serve.mjs ./
 COPY dist ./dist

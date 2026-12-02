@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { coverLayout, targetGaze, damp, FACE } from './dist/motion-math.js';
+import { MODELS, LIBRE, WOODS, FINISHES } from './dist/puertas/catalog.js';
+import { parseConfig, serializeConfig, defaultConfig, normalize, whatsappText } from './dist/puertas/state.js';
+import { renderDoor } from './dist/puertas/render.js';
 
 // Verify cursor mapping for wide, tablet and narrow cover crops.
 for (const [width,height] of [[1440,570],[1024,505],[390,405],[320,405],[1920,650]]) {
@@ -38,4 +41,68 @@ assert.match(css,/prefers-reduced-motion/);
 assert.doesNotMatch(html,/id="portrait-canvas"|id="motion-toggle"|class="gaze-hint"/);
 assert.doesNotMatch(fs.readFileSync("dist/app.js", "utf8"), /initPortrait|portrait\.js/);
 assert.match(html,/lang="es"/);
+// Configurador de puertas: catálogo, renderizado, URL compartible y validación de entrada.
+assert(MODELS.length >= 50, 'Catálogo incompleto');
+assert.equal(new Set(MODELS.map(m => m.id)).size, MODELS.length, 'Modelo duplicado');
+let renders = 0;
+for (const model of [...MODELS, LIBRE]) {
+  for (const leaves of [1, 2]) {
+    const cfg = normalize({ ...defaultConfig(model.id), leaves, glass: 'esmerilado', profile: 'relieve' });
+    for (const thumb of [false, true]) {
+      const svg = renderDoor(cfg, { thumb });
+      assert(svg.startsWith('<svg') && svg.endsWith('</svg>'), `SVG inválido en ${model.id}`);
+      assert.doesNotMatch(svg, /NaN|undefined|Infinity/, `Geometría inválida en ${model.id}`);
+      renders++;
+    }
+  }
+}
+const woods = Object.keys(WOODS);
+const finishes = Object.keys(FINISHES);
+MODELS.forEach((model, i) => {
+  const cfg = normalize({ ...defaultConfig(model.id), wood: woods[i % woods.length], finish: finishes[i % finishes.length], width: 70 + i, height: 200 + (i % 40), qty: 1 + (i % 5), side: i % 2 ? 'i' : 'd', peephole: i % 3 === 0 });
+  assert.deepEqual(parseConfig(serializeConfig(cfg)).cfg, cfg, `La URL no reproduce ${model.id}`);
+});
+const hostile = parseConfig('m=../../etc&w=%3Cscript%3E&an=99999&al=-4&c=1e9&l=7');
+assert.equal(hostile.cfg.model, 'V01');
+assert.equal(hostile.cfg.wood, defaultConfig('V01').wood);
+assert.equal(hostile.cfg.width, 160);
+assert.equal(hostile.cfg.height, 150);
+assert.equal(hostile.cfg.leaves, 1);
+assert(whatsappText(defaultConfig('V14'), 'https://carpinteriavaldevez.online/puertas/?m=V14').startsWith('Hola'));
+const cfgHtml = fs.readFileSync('dist/puertas/index.html', 'utf8');
+const cfgIds = [...cfgHtml.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+assert.equal(new Set(cfgIds).size, cfgIds.length, 'ID duplicado en el configurador');
+assert.match(cfgHtml, /lang="es"/);
+for (const m of cfgHtml.matchAll(/(?:src|href)="(\/[^"#?]*)"/g)) assert(fs.existsSync(path.join('dist', m[1])), `Falta ${m[1]}`);
+// Ambientes: cada escena tiene foto, vano válido y hay al menos 3 por tipo de puerta; cada madera tiene textura.
+const scenes = JSON.parse(fs.readFileSync('dist/puertas/escenas/scenes.json', 'utf8'));
+for (const kind of ['single', 'double']) assert(scenes.filter(s => s.kind === kind).length >= 3, `Faltan ambientes ${kind}`);
+for (const s of scenes) {
+  for (const suffix of ['', '-sm']) assert(fs.existsSync(`dist/puertas/escenas/${s.id}${suffix}.webp`), `Falta la foto ${s.id}${suffix}`);
+  assert.equal(s.quad.length, 4);
+  assert(s.quad.every(([x, y]) => x > 0 && x < 1 && y > 0 && y < 1), `Vano inválido en ${s.id}`);
+  assert(s.quad[1][0] > s.quad[0][0] && s.quad[2][1] > s.quad[1][1], `Vano invertido en ${s.id}`);
+}
+for (const wood of Object.keys(WOODS)) assert(fs.existsSync(`dist/puertas/texturas/${wood}.webp`), `Falta la textura ${wood}`);
+for (const model of [...MODELS, LIBRE]) {
+  const svg = renderDoor(normalize({ ...defaultConfig(model.id), finish: 'nogal' }), { photo: true, textureBase: '/puertas/texturas/' });
+  assert.doesNotMatch(svg, /NaN|undefined/, `Render fotográfico inválido en ${model.id}`);
+  assert.match(svg, /preserveAspectRatio="none"/);
+}
+// La mirilla nunca cae sobre un vidrio: en cada modelo con vidrio (arriba o en todos los tableros) queda en madera o no se dibuja.
+let peepholes = 0;
+for (const model of [...MODELS, LIBRE]) {
+  for (const glassScope of ['top', 'all']) {
+    const svg = renderDoor(normalize({ ...defaultConfig(model.id), glass: 'esmerilado', glassScope, peephole: true }), { photo: true, uid: 'mi' });
+    const panes = [...svg.matchAll(/<path d="M([\d.]+) ([\d.]+)H([\d.]+)V([\d.]+)H[\d.]+Z" fill="url\(#mi-g[et]\)"\/>/g)].map(m => m.slice(1).map(Number));
+    const hole = /<circle cx="([\d.]+)" cy="([\d.]+)" r="\.5" fill="#111"\/>/.exec(svg);
+    if (!hole) continue;
+    peepholes++;
+    const [hx, hy] = [Number(hole[1]), Number(hole[2])];
+    for (const [x1, y1, x2, y2] of panes) assert(!(hx > x1 && hx < x2 && hy > y1 && hy < y2), `Mirilla sobre el vidrio en ${model.id} (${glassScope})`);
+  }
+}
+assert(peepholes > 0, 'No se dibujó ninguna mirilla');
+console.log(`PASS: configurador con ${MODELS.length} modelos, ${renders} renders SVG, ${scenes.length} ambientes, texturas, mirilla en madera (${peepholes} casos), URL compartible y entradas inválidas.`);
+
 console.log('PASS: 5 viewport coordinate mappings, bidirectional gaze, damping, anchors, local assets, WhatsApp links, Spanish metadata and motion preference hooks.');
