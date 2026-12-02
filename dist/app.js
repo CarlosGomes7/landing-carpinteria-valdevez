@@ -65,6 +65,20 @@ document.querySelectorAll('.work-card img').forEach(image => {
   });
 });
 
+// Vista previa del configurador de puertas: se carga solo cuando la sección se acerca a la pantalla.
+const builderDoors = document.querySelectorAll('[data-door]');
+if (builderDoors.length) {
+  const doorObserver = new IntersectionObserver(async entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    doorObserver.disconnect();
+    const [{ renderDoor }, { parseConfig }] = await Promise.all([import('./puertas/render.js'), import('./puertas/state.js')]);
+    builderDoors.forEach((link, index) => {
+      link.insertAdjacentHTML('afterbegin', renderDoor(parseConfig(link.dataset.door).cfg, { uid: `home${index}`, dims: false, textureBase: '/puertas/texturas/' }));
+    });
+  }, { rootMargin: '400px' });
+  doorObserver.observe(builderDoors[0]);
+}
+
 galleryDialogClose?.addEventListener('click', () => galleryDialog.close());
 galleryDialog?.addEventListener('click', event => {
   if (event.target === galleryDialog) galleryDialog.close();

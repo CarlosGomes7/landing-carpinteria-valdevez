@@ -1,7 +1,12 @@
 {
   "name": "carpinteria-valdevez",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "scripts": {"dev": "node serve.mjs", "check": "node verify.mjs"}
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "node serve.mjs",
+    "check": "node verify.mjs",
+    "test": "node verify.mjs && npm --prefix api test"
+  }
 }

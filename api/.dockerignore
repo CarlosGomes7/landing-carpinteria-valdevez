@@ -1,0 +1,8 @@
+.env
+data
+tests
+scripts
+node_modules
+npm-debug.log*
+Dockerfile
+.dockerignore

@@ -182,3 +182,95 @@
     backdrop-filter: none;
   }
 }
+
+/* Acceso al configurador de puertas */
+.door-builder {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: 56px;
+  align-items: center;
+  background: #efe8da;
+}
+
+.door-builder-copy .eyebrow {
+  color: var(--olive);
+}
+
+.door-builder-copy p:not(.eyebrow) {
+  max-width: 430px;
+  margin: 22px 0 30px;
+  color: #5e5449;
+}
+
+.door-builder-copy .button {
+  gap: 14px;
+}
+
+.door-builder-doors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.door-builder-door {
+  display: flex;
+  flex-direction: column;
+  min-height: 300px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #e8decb;
+  box-shadow: 0 24px 40px -34px #2c211b;
+  transition: transform .25s var(--ease), box-shadow .25s var(--ease);
+}
+
+.door-builder-door svg {
+  display: block;
+  width: 100%;
+  height: 270px;
+}
+
+.door-builder-door span {
+  flex: 1;
+  padding: 11px 14px 13px;
+  background: #fffdf8;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .door-builder-door:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 30px 44px -30px #2c211b;
+  }
+}
+
+@media (max-width: 1050px) {
+  .door-builder {
+    gap: 32px;
+  }
+}
+
+@media (max-width: 760px) {
+  .door-builder {
+    grid-template-columns: 1fr;
+  }
+
+  .door-builder-doors {
+    gap: 8px;
+  }
+
+  .door-builder-door {
+    min-height: 0;
+    border-radius: 14px;
+  }
+
+  .door-builder-door svg {
+    height: 170px;
+  }
+
+  .door-builder-door span {
+    padding: 8px 9px 10px;
+    font-size: 10px;
+  }
+}
