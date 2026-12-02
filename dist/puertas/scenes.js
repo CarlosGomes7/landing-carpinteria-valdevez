@@ -1,252 +1,281 @@
-// Ambientes fotográficos: monta la puerta configurada dentro del vano de cada foto.
+// Composición compartida por el catálogo, el visor de ambientes y la descarga.
+import { getModel } from './catalog.js';
 import { renderDoor } from './render.js';
+import { matchingSample } from './samples.js';
 
 const BASE = '/puertas/escenas/';
 export const TEXTURES = '/puertas/texturas/';
-const S = 100; // tamaño base (px) de las capas antes de la transformación proyectiva
-
 let scenesPromise;
+
 export function loadScenes() {
   scenesPromise ||= fetch(`${BASE}scenes.json`).then(r => (r.ok ? r.json() : [])).catch(() => []);
   return scenesPromise;
 }
 
-/** Escenas acordes a la proporción de la puerta: vano sencillo o doble. */
 export function scenesFor(cfg, scenes) {
-  const kind = cfg.width / cfg.height > 0.6 ? 'double' : 'single';
+  const kind = cfg.width / cfg.height > 0.6 || cfg.leaves > 1 ? 'double' : 'single';
   const list = scenes.filter(s => s.kind === kind);
   return list.length ? list : scenes;
 }
 
-/** Homografía que lleva el cuadrado S×S a los cuatro puntos dados (TL, TR, BR, BL), como matrix3d de CSS. */
-export function quadTransform(pts) {
-  const src = [[0, 0], [S, 0], [S, S], [0, S]];
-  const A = [];
-  const b = [];
-  src.forEach(([x, y], i) => {
-    const [u, v] = pts[i];
-    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
-    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
-  });
-  const h = solve(A, b);
-  const [a, bb, c, d, e, f, g, k] = h;
-  return `matrix3d(${[a, d, 0, g, bb, e, 0, k, 0, 0, 1, 0, c, f, 0, 1].map(n => +n.toFixed(8)).join(',')})`;
+export function preferredScene(cfg, list) {
+  const room = list[0]?.kind === 'double'
+    ? { oficina: 'reuniones-doble', entrada: 'casa-doble', habitacion: 'salon-doble' }
+    : { oficina: 'oficina', entrada: 'entrada', habitacion: 'dormitorio' };
+  const sample = matchingSample(cfg);
+  return list.find(scene => scene.id === (sample?.room || room[cfg.loc])) || list[0];
 }
 
-function solve(A, b) {
-  const n = b.length;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let col = 0; col < n; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
-    [M[col], M[pivot]] = [M[pivot], M[col]];
-    for (let r = 0; r < n; r++) {
-      if (r === col) continue;
-      const factor = M[r][col] / M[col][col];
-      for (let c = col; c <= n; c++) M[r][c] -= factor * M[col][c];
+const loadImage = async src => {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+};
+
+const textures = new Map();
+export function textureData(wood) {
+  if (!textures.has(wood)) {
+    const result = fetch(`${TEXTURES}${wood}.webp`).then(async response => {
+      if (!response.ok) throw Error('No se pudo cargar la textura.');
+      const blob = await response.blob();
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }).catch(error => { textures.delete(wood); throw error; });
+    textures.set(wood, result);
+  }
+  return textures.get(wood);
+}
+
+const photos = new Map();
+function scenePhoto(scene, compact = false) {
+  const file = `${BASE}${scene.id}${compact ? '-sm' : ''}.webp`;
+  if (!photos.has(file)) photos.set(file, loadImage(file).catch(error => { photos.delete(file); throw error; }));
+  return photos.get(file);
+}
+
+// Las miniaturas y los ambientes reutilizan la misma cara. La caché acotada evita
+// volver a rasterizar una puerta por cada habitación o por un cambio de cantidad.
+const surfaces = new Map();
+const surfaceFields = ['model', 'leaves', 'width', 'height', 'profile', 'boards', 'glass', 'glassScope', 'stile', 'wood', 'finish', 'handle', 'metal', 'side', 'peephole', 'rows', 'cols', 'fill'];
+export function doorSurface(cfg, height = 1400) {
+  const key = [height, ...surfaceFields.map(field => cfg[field])].join('|');
+  if (!surfaces.has(key)) {
+    const result = textureData(cfg.wood).then(textureHref => {
+      const width = Math.round(height * cfg.width / cfg.height);
+      const svg = renderDoor(cfg, { photo: true, textureHref, uid: 'face' })
+        .replace('<svg ', `<svg width="${width}" height="${height}" `);
+      return loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    }).catch(error => { surfaces.delete(key); throw error; });
+    if (surfaces.size >= 16) surfaces.delete(surfaces.keys().next().value);
+    surfaces.set(key, result);
+  }
+  return surfaces.get(key);
+}
+
+/** Solo se ensancha la franja del vano. Los muebles y las paredes laterales conservan su proporción. */
+export function sceneGeometry(scene, cfg) {
+  const points = scene.quad.map(([x, y]) => [x * scene.width, y * scene.height]);
+  const left = Math.min(...points.map(p => p[0]));
+  const right = Math.max(...points.map(p => p[0]));
+  const top = Math.min(...points.map(p => p[1]));
+  const bottom = Math.max(...points.map(p => p[1]));
+  const opening = (bottom - top) * cfg.width / cfg.height;
+  const scale = opening / (right - left);
+  const quad = points.map(([x, y]) => [left + (x - left) * scale, y]);
+  return { width: scene.width - (right - left) + opening, height: scene.height, left, right, top, bottom, opening, quad };
+}
+
+/** Encuadre centrado en la puerta. El nivel de detalle acerca el frente hasta mostrar la veta y el herraje. */
+export function frameScene(geometry, vw, vh, focus) {
+  const { width, height, left, opening, top, bottom } = geometry;
+  const cover = Math.max(vw / width, vh / height);
+  const zoom = focus ? Math.max(cover, Math.min(vh * focus / (bottom - top), vw * (focus > 1 ? 1.55 : .86) / opening)) : cover;
+  const scale = focus > 1 ? zoom : Math.min(zoom, vw * .92 / opening, vh * .92 / (bottom - top));
+  const place = (ideal, spare) => spare > 0 ? spare / 2 : Math.min(0, Math.max(spare, ideal));
+  const x = place(vw / 2 - (left + opening / 2) * scale, vw - width * scale);
+  const y = place(vh * .49 - (top + bottom) / 2 * scale, vh - height * scale);
+  return { scale, x, y };
+}
+
+function paintRoom(g, photo, scene, geo) {
+  const ratio = photo.naturalWidth / scene.width;
+  const strip = (src, length, dest, width) => {
+    if (length > 0) g.drawImage(photo, src * ratio, 0, length * ratio, photo.naturalHeight, dest, 0, width, geo.height);
+  };
+  // El fondo cubre también las uniones subpíxel entre las tres franjas.
+  g.drawImage(photo, 0, 0, geo.width, geo.height);
+  strip(0, geo.left, 0, geo.left);
+  strip(geo.left, geo.right - geo.left, geo.left, geo.opening);
+  strip(geo.right, scene.width - geo.right, geo.left + geo.opening, scene.width - geo.right);
+}
+
+function clipQuad(g, [tl, tr, br, bl]) {
+  g.beginPath();
+  g.moveTo(...tl); g.lineTo(...tr); g.lineTo(...br); g.lineTo(...bl);
+  g.closePath(); g.clip();
+}
+
+// Proyecta la foto de la hoja sobre el vano, también cuando las jambas no son paralelas.
+function paintFace(g, front, quad) {
+  const [tl, tr, br, bl] = quad;
+  const dx = tr[0] - tl[0], dy = tr[1] - tl[1];
+  const horizontal = Math.abs(tl[1] - tr[1]) < .02 && Math.abs(bl[1] - br[1]) < .02;
+  if (horizontal && Math.abs(tl[0] - bl[0]) < .02 && Math.abs(tr[0] - br[0]) < .02) {
+    g.drawImage(front, tl[0], tl[1], dx, bl[1] - tl[1]);
+    return;
+  }
+  const count = 20;
+  const sw = front.width / count;
+  for (let i = 0; i < count; i++) {
+    const t = i / count;
+    const x = tl[0] + t * dx, y = tl[1] + t * dy;
+    const bottomX = bl[0] + t * (br[0] - bl[0]), bottomY = bl[1] + t * (br[1] - bl[1]);
+    g.save();
+    g.transform(dx / front.width, dy / front.width, (bottomX - x) / front.height, (bottomY - y) / front.height, x, y);
+    const w = Math.min(sw + 1.25, front.width - i * sw);
+    g.drawImage(front, i * sw, 0, w, front.height, 0, 0, w, front.height);
+    g.restore();
+  }
+}
+
+function paintInstallation(g, scene, cfg, geo, front) {
+  const { left, opening: w, top, bottom, quad } = geo;
+  const h = bottom - top;
+  // Reflejo corto y difuso. Su intensidad depende del piso de la fotografía.
+  const floorDepth = Math.min(geo.height - bottom, h * .25);
+  const band = floorDepth / 20;
+  for (let i = 0; i < 20; i++) {
+    g.globalAlpha = scene.reflection * (1 - i / 20) ** 2;
+    const sample = Math.max(1, band * front.height / h);
+    g.drawImage(front, 0, Math.max(0, front.height - (i + 1) * sample), front.width, sample, left, bottom + i * band, w, band + .5);
+  }
+  g.globalAlpha = 1;
+  g.save();
+  clipQuad(g, quad);
+  paintFace(g, front, quad);
+  const light = g.createLinearGradient(left, top, left + w, bottom);
+  const shade = Math.max(.04, Math.min(.17, (218 - scene.light.luma) / 420));
+  light.addColorStop(0, 'rgba(255,234,193,.10)');
+  light.addColorStop(.46, 'rgba(255,234,193,0)');
+  light.addColorStop(1, `rgba(43,31,23,${shade})`);
+  g.fillStyle = light; g.fillRect(left, top, w, h);
+  const reveal = g.createLinearGradient(left, top, left + w, top);
+  reveal.addColorStop(0, 'rgba(28,21,14,.60)');
+  reveal.addColorStop(.012, 'rgba(28,21,14,.19)');
+  reveal.addColorStop(.035, 'rgba(28,21,14,0)');
+  reveal.addColorStop(.975, 'rgba(28,21,14,0)');
+  reveal.addColorStop(1, 'rgba(28,21,14,.38)');
+  g.fillStyle = reveal; g.fillRect(left, top, w, h);
+  const lintel = g.createLinearGradient(0, top, 0, top + h * .026);
+  lintel.addColorStop(0, 'rgba(29,21,14,.52)'); lintel.addColorStop(1, 'rgba(29,21,14,0)');
+  g.fillStyle = lintel; g.fillRect(left, top, w, h * .026);
+  g.restore();
+  if (getModel(cfg.model).track) {
+    const unit = h / cfg.height;
+    const railY = top - unit * 8;
+    g.fillStyle = '#35312c';
+    g.fillRect(left - w * .15, railY, w * 1.9, unit * 2);
+    for (const fraction of [.18, .82]) {
+      const x = left + w * fraction;
+      g.fillRect(x - unit, railY, unit * 2, unit * 13);
+      g.beginPath(); g.arc(x, railY, unit * 2.8, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#aba294';
+      g.beginPath(); g.arc(x, railY, unit * .75, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#35312c';
     }
   }
-  return M.map((row, i) => row[n] / row[i]);
 }
 
-const luma = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-
-/** Sombreado que integra la puerta a la luz de la foto. */
-function lightStyle(scene) {
-  const dark = c => Math.min(0.42, Math.max(0, 1 - luma(c) / 222) * 0.85).toFixed(3);
-  const [r, , bl] = scene.light.top.map((v, i) => (v + scene.light.bottom[i]) / 2);
-  const warm = Math.max(0, Math.min(0.3, (r - bl) / 255)).toFixed(3);
-  return `background:linear-gradient(rgba(20,12,6,${dark(scene.light.top)}),rgba(20,12,6,${dark(scene.light.bottom)})),`
-    + `linear-gradient(rgba(255,176,96,${warm}),rgba(255,176,96,${warm}))`;
+function paint(canvas, photo, scene, cfg, front, focus) {
+  const g = canvas.getContext('2d');
+  const geo = sceneGeometry(scene, cfg);
+  const frame = frameScene(geo, canvas.width, canvas.height, focus);
+  g.save();
+  g.imageSmoothingQuality = 'high';
+  // En formato vertical, una puerta muy ancha puede necesitar margen alrededor de la foto.
+  // El fondo neutro conserva en la referencia la hoja completa y sus proporciones.
+  g.fillStyle = '#e9e3d9';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.translate(frame.x, frame.y); g.scale(frame.scale, frame.scale);
+  paintRoom(g, photo, scene, geo);
+  if (front) paintInstallation(g, scene, cfg, geo, front);
+  g.restore();
 }
 
-/**
- * Encuadre de la foto dentro de una ventana de tamaño (vw, vh): la foto la cubre siempre y, con `focus`,
- * se acerca hasta que la puerta ocupe esa fracción del alto, centrada (un poco más arriba, para ver el piso).
- */
-export function frameScene(scene, vw, vh, focus) {
-  const a = scene.width / scene.height;
-  let cw = vw / vh > a ? vw : vh * a;
-  let ch = cw / a;
-  const xs = scene.quad.map(p => p[0]);
-  const ys = scene.quad.map(p => p[1]);
-  const top = Math.min(...ys);
-  const bottom = Math.max(...ys);
-  if (focus) {
-    const zoom = Math.min(2.4, Math.max(1, (focus * vh) / ((bottom - top) * ch)));
-    cw *= zoom;
-    ch *= zoom;
+const newCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+
+const sampleFaces = new Map();
+function sceneSurface(scene, cfg, height) {
+  const sample = matchingSample(cfg);
+  if (sample?.room !== scene.id) return doorSurface(cfg, height);
+  if (!sampleFaces.has(sample.src)) {
+    const face = loadImage(sample.src).then(image => {
+      const [x, y, w, h] = sample.leaf;
+      const canvas = newCanvas(w, h);
+      canvas.getContext('2d').drawImage(image, x, y, w, h, 0, 0, w, h);
+      return canvas;
+    }).catch(error => { sampleFaces.delete(sample.src); throw error; });
+    sampleFaces.set(sample.src, face);
   }
-  const cx = ((Math.min(...xs) + Math.max(...xs)) / 2) * cw;
-  const cy = ((top + bottom) / 2) * ch;
-  const left = Math.min(0, Math.max(vw - cw, vw / 2 - cx));
-  const topPx = Math.min(0, Math.max(vh - ch, vh * 0.47 - cy));
-  return { cw, ch, left, top: topPx };
+  return sampleFaces.get(sample.src).catch(() => doorSurface(cfg, height));
 }
 
-/**
- * Crea la vista de una escena dentro de `host` y devuelve una función para redibujar la puerta.
- * `focus` (0–1): fracción del alto que ocupa la puerta; 0 = foto completa. La función devuelta
- * tiene `setFocus(boolean)` para alternar entre acercado y ambiente completo.
- */
-export function mountScene(host, scene, { compact = false, focus = 0 } = {}) {
-  host.innerHTML = '';
+export function mountScene(host, scene, { compact = false, focus = 0, onError } = {}) {
   host.classList.add('scene');
-  if (compact) host.style.aspectRatio = `${scene.width} / ${scene.height}`;
-  const canvas = Object.assign(document.createElement('div'), { className: 'scene-canvas' });
-  let focused = focus > 0;
-  const img = new Image();
-  img.decoding = 'async';
-  img.alt = '';
-  img.src = `${BASE}${scene.id}${compact ? '-sm' : ''}.webp`;
-  if (!compact) img.srcset = `${BASE}${scene.id}-sm.webp 760w, ${BASE}${scene.id}.webp ${scene.width}w`;
-  img.sizes = compact ? '200px' : '(max-width: 860px) 100vw, 640px';
-  const layer = cls => Object.assign(document.createElement('div'), { className: `scene-layer ${cls}` });
-  const reflection = layer('scene-reflection');
-  const door = layer('scene-door');
-  const light = layer('scene-light');
-  light.style.cssText = lightStyle(scene);
-  reflection.style.opacity = String(scene.reflection);
-  canvas.append(img, reflection, door, light);
-  host.append(canvas);
-
-  const place = () => {
-    const vw = host.clientWidth;
-    const vh = host.clientHeight;
-    if (!vw || !vh) return;
-    const { cw: w, ch: h, left, top } = frameScene(scene, vw, vh, focused ? focus : 0);
-    canvas.style.cssText = `width:${w}px;height:${h}px;transform:translate(${left}px,${top}px)`;
-    const q = scene.quad.map(([x, y]) => [x * w, y * h]);
-    const t = quadTransform(q);
-    door.style.transform = t;
-    light.style.transform = t;
-    const [tl, tr, br, bl] = q;
-    reflection.style.transform = quadTransform([bl, br, [br[0] + (br[0] - tr[0]), br[1] + (br[1] - tr[1])], [bl[0] + (bl[0] - tl[0]), bl[1] + (bl[1] - tl[1])]]);
+  const canvas = document.createElement('canvas');
+  canvas.className = 'scene-art';
+  canvas.setAttribute('aria-hidden', 'true');
+  let current, material, photo, generation = 0;
+  const redraw = () => {
+    if (!current || !photo || !material || !host.clientWidth || !host.clientHeight) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(host.clientWidth * dpr);
+    canvas.height = Math.round(host.clientHeight * dpr);
+    paint(canvas, photo, scene, current, material, focus);
+    if (canvas.parentNode !== host) host.replaceChildren(canvas);
   };
-  new ResizeObserver(place).observe(host);
-  place();
-
-  let n = 0;
-  const draw = cfg => {
-    const svg = renderDoor(cfg, { photo: true, textureBase: TEXTURES, uid: `s${scene.id.replace(/\W/g, '')}${compact ? 'c' : 'm'}${n++ % 2}` });
-    door.innerHTML = svg;
-    reflection.innerHTML = svg;
-  };
-  draw.setFocus = on => { focused = on && focus > 0; place(); };
+  const observer = new ResizeObserver(redraw);
+  observer.observe(host);
+  async function draw(cfg) {
+    const token = ++generation;
+    try {
+      const [room, surface] = await Promise.all([scenePhoto(scene, compact), sceneSurface(scene, cfg, compact ? 380 : 1400)]);
+      if (token !== generation) return;
+      current = cfg; material = surface; photo = room; redraw();
+    } catch { if (token === generation) onError?.(); }
+  }
+  draw.setFocus = value => { focus = value; redraw(); };
+  draw.dispose = () => { generation++; observer.disconnect(); };
   return draw;
 }
 
-/** La textura como data URL: un SVG dibujado en canvas no puede cargar imágenes externas. */
-const textureCache = new Map();
-export function textureData(wood) {
-  if (!textureCache.has(wood)) {
-    textureCache.set(wood, fetch(`${TEXTURES}${wood}.webp`).then(r => r.blob()).then(blob => new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    })));
-  }
-  return textureCache.get(wood);
-}
-
-/** Composición de la escena en un canvas, para descargarla como imagen. */
-export async function sceneCanvas(scene, cfg, textureHref) {
-  const load = src => new Promise((resolve, reject) => {
-    const im = new Image();
-    im.onload = () => resolve(im);
-    im.onerror = reject;
-    im.src = src;
-  });
-  const photo = await load(`${BASE}${scene.id}.webp`);
-  const W = scene.width;
-  const H = scene.height;
-  const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
-  const g = canvas.getContext('2d');
-  g.drawImage(photo, 0, 0, W, H);
-  const q = scene.quad.map(([x, y]) => [x * W, y * H]);
-  const x0 = Math.min(q[0][0], q[3][0]);
-  const x1 = Math.max(q[1][0], q[2][0]);
-  const y0 = Math.min(q[0][1], q[1][1]);
-  const y1 = Math.max(q[2][1], q[3][1]);
-  const dw = x1 - x0;
-  const dh = y1 - y0;
-  const svg = renderDoor(cfg, { photo: true, textureHref, uid: 'dl' }).replace('<svg ', `<svg width="${Math.round(dw * 2)}" height="${Math.round(dh * 2)}" `);
-  const door = await load(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
-  // Reflejo en el piso: puerta invertida que se desvanece hacia abajo.
-  const rc = Object.assign(document.createElement('canvas'), { width: Math.ceil(dw), height: Math.ceil(dh) });
-  const rg = rc.getContext('2d');
-  rg.translate(0, dh);
-  rg.scale(1, -1);
-  rg.drawImage(door, 0, 0, dw, dh);
-  rg.setTransform(1, 0, 0, 1, 0, 0);
-  rg.globalCompositeOperation = 'destination-in';
-  const fade = rg.createLinearGradient(0, 0, 0, dh * 0.55);
-  fade.addColorStop(0, 'rgba(0,0,0,.9)');
-  fade.addColorStop(1, 'rgba(0,0,0,0)');
-  rg.fillStyle = fade;
-  rg.fillRect(0, 0, dw, dh);
-  g.globalAlpha = scene.reflection;
-  g.drawImage(rc, x0, y1);
-  g.globalAlpha = 1;
-  g.drawImage(door, x0, y0, dw, dh);
-  // Luz del ambiente
-  const dark = c => Math.min(0.42, Math.max(0, 1 - luma(c) / 222) * 0.85);
-  const grad = g.createLinearGradient(0, y0, 0, y1);
-  grad.addColorStop(0, `rgba(20,12,6,${dark(scene.light.top)})`);
-  grad.addColorStop(1, `rgba(20,12,6,${dark(scene.light.bottom)})`);
-  g.fillStyle = grad;
-  g.fillRect(x0, y0, dw, dh);
+export async function sceneCanvas(scene, cfg, { width = 1400, height = 1050, focus = .84 } = {}) {
+  const [photo, front] = await Promise.all([scenePhoto(scene), sceneSurface(scene, cfg, 1400)]);
+  const canvas = newCanvas(width, height);
+  paint(canvas, photo, scene, cfg, front, focus);
   return canvas;
 }
 
-const loadImg = src => new Promise((resolve, reject) => {
-  const im = new Image();
-  im.onload = () => resolve(im);
-  im.onerror = reject;
-  im.src = src;
-});
-
-/**
- * El ambiente sin puerta (vano vacío), recortado en vertical 3:4 alrededor del vano para que la puerta
- * sea la protagonista (ocupa `focus` del alto, como en una foto de portafolio). La IA instala la puerta ahí.
- */
-export async function scenePlate(scene, { focus = 0.8, out = [960, 1280] } = {}) {
-  const photo = await loadImg(`${BASE}${scene.id}.webp`);
-  const [ow, oh] = out;
-  const ratio = ow / oh;
-  const W = scene.width;
-  const H = scene.height;
-  const xs = scene.quad.map(p => p[0] * W);
-  const ys = scene.quad.map(p => p[1] * H);
-  const doorW = Math.max(...xs) - Math.min(...xs);
-  const doorH = Math.max(...ys) - Math.min(...ys);
-  let ch = Math.min(H, doorH / focus);
-  let cw = ch * ratio;
-  if (cw < doorW * 1.15) { cw = Math.min(W, doorW * 1.15); ch = Math.min(H, cw / ratio); cw = ch * ratio; }
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const sx = Math.max(0, Math.min(W - cw, cx - cw / 2));
-  const sy = Math.max(0, Math.min(H - ch, cy - ch * 0.47));
-  const canvas = Object.assign(document.createElement('canvas'), { width: ow, height: oh });
-  const g = canvas.getContext('2d');
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(photo, sx, sy, cw, ch, 0, 0, ow, oh);
+export async function scenePlate(scene, cfg) {
+  const canvas = newCanvas(960, 1280);
+  paint(canvas, await scenePhoto(scene), scene, cfg, null, .81);
   return canvas;
 }
 
-/** Alzado frontal de la puerta (plano de diseño con textura y relieve) sobre fondo neutro. */
+/** Alzado exacto, con el mismo material que el visor, para la segunda referencia de la IA. */
 export async function doorElevation(cfg, height = 1100) {
-  const texture = await textureData(cfg.wood);
-  const pad = Math.round(height * 0.06);
+  const pad = Math.round(height * .06);
   const h = height - pad * 2;
-  const w = Math.round((cfg.width / cfg.height) * h);
-  const svg = renderDoor(cfg, { photo: true, textureHref: texture, uid: 'elev' }).replace('<svg ', `<svg width="${w}" height="${h}" `);
-  const door = await loadImg(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
-  const canvas = Object.assign(document.createElement('canvas'), { width: w + pad * 2, height });
+  const w = Math.round(h * cfg.width / cfg.height);
+  const canvas = newCanvas(w + 2 * pad, height);
   const g = canvas.getContext('2d');
   g.fillStyle = '#eeeae3';
-  g.fillRect(0, 0, canvas.width, canvas.height);
-  g.drawImage(door, pad, pad, w, h);
+  g.fillRect(0, 0, canvas.width, height);
+  g.drawImage(await doorSurface(cfg), pad, pad, w, h);
   return canvas;
 }

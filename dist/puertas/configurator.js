@@ -1,6 +1,6 @@
 // Interfaz del configurador: genera las opciones, sincroniza el estado con la URL y redibuja la puerta.
 import {
-  MODELS, LIBRE, CATEGORIES, STYLES, WOODS, FINISHES, PROFILES, GLASS, GLASS_SCOPE, STILES, HANDLES,
+  MODELS, LIBRE, CATEGORIES, WOODS, FINISHES, PROFILES, GLASS, GLASS_SCOPE, STILES, HANDLES,
   METALS, SIDES, FILLS, LOCATIONS, WALLS, getModel,
 } from './catalog.js';
 import {
@@ -8,10 +8,10 @@ import {
   defaultWidth, widthRange, designCode, FIELDS,
 } from './state.js';
 import { renderDoor } from './render.js';
-import { floorColor } from './render-parts.js';
 import { createStage } from './stage.js';
-import { textureData, TEXTURES } from './scenes.js';
+import { loadScenes, scenesFor, preferredScene, mountScene, textureData, TEXTURES } from './scenes.js';
 import { initAiPhoto } from './ai-photo.js';
+import { PHOTO_SAMPLES } from './samples.js';
 
 const PHONE = '584140331941';
 const DESIGN_KEYS = ['leaves', 'profile', 'boards', 'glass', 'glassScope', 'stile'];
@@ -19,13 +19,27 @@ const $ = selector => document.querySelector(selector);
 const form = $('#cfg-form');
 const esc = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 
-const initial = parseConfig(location.search);
+const params = new URLSearchParams(location.search);
+const featured = ['V30', 'V21', 'V53', 'V55', 'V46', 'V59'];
+const catalog = [...featured.map(getModel), ...MODELS.filter(model => !featured.includes(model.id)), LIBRE];
+const PAGE_SIZE = 6;
+let category = CATEGORIES.some(c => c.id === params.get('cat')) ? params.get('cat') : 'todos';
+const filteredModels = () => category === 'todos' ? catalog : catalog.filter(m => m.cat === category);
+const hasDesign = params.has('m') || Object.values(FIELDS).some(([param]) => params.has(param));
+const firstModel = filteredModels()[0];
+const initial = parseConfig(hasDesign ? params : PHOTO_SAMPLES[firstModel.id]?.config || `m=${firstModel.id}`);
 let cfg = initial.cfg;
-const touched = initial.touched;
-const startCat = new URLSearchParams(location.search).get('cat');
-let category = CATEGORIES.some(c => c.id === startCat) ? startCat : 'todos';
-let thumbsKey = '';
-const stage = createStage($('#stage'));
+const touched = hasDesign ? initial.touched : new Set();
+if (!filteredModels().some(model => model.id === cfg.model)) category = 'todos';
+let page = Math.floor(filteredModels().findIndex(model => model.id === cfg.model) / PAGE_SIZE);
+let cards = [];
+let rooms = [];
+let swatchWood = '';
+let refreshPhoto = () => {};
+const stage = createStage($('#stage'), {
+  initialScene: params.get('amb'), onViewChange: () => refreshPhoto(),
+  onSceneChange: () => { updateLinks(true); refreshPhoto(); },
+});
 
 // ---------- Construcción de opciones ----------
 function optionGroup(container, name, options, extra = () => '') {
@@ -45,12 +59,8 @@ const mixAlpha = (hex, a) => {
 };
 
 function buildControls() {
-  $('#category-tabs').innerHTML = CATEGORIES.map(c => `<button type="button" class="cfg-tab" data-cat="${c.id}" aria-pressed="false">${esc(c.label)}</button>`).join('');
-  const cards = [LIBRE, ...MODELS].map(model => `<label class="model-card${model.id === LIBRE.id ? ' model-card-libre' : ''}" data-cat="${model.cat}">`
-    + `<input type="radio" name="model" value="${model.id}"><span class="model-thumb" data-thumb="${model.id}"></span>`
-    + `<span class="model-meta"><span class="model-code">${model.id === LIBRE.id ? 'Crea el tuyo' : model.id}${model.isNew ? '<em>Nuevo</em>' : ''}</span>`
-    + `<span class="model-name">${esc(model.name)}</span><span class="model-style">${esc(STYLES[model.style])}</span></span></label>`).join('');
-  $('#model-grid').innerHTML = cards;
+  $('#category-select').innerHTML = CATEGORIES.map(c => `<option value="${c.id}">${esc(c.id === 'todos' ? 'Todos los espacios' : c.label)}</option>`).join('');
+  $('#category-select').value = category;
   optionGroup('#fill-options', 'fill', FILLS);
   optionGroup('#leaves-options', 'leaves', { 1: 'Sencilla', 2: 'Doble' });
   optionGroup('#profile-options', 'profile', PROFILES);
@@ -69,6 +79,8 @@ function buildControls() {
 
 // ---------- Sincronización formulario ↔ estado ----------
 function syncForm() {
+  const [min, max] = widthRange(cfg.leaves);
+  form.querySelectorAll('[name="width"]').forEach(el => { el.min = String(min); el.max = String(max); });
   for (const el of form.elements) {
     if (!el.name || !(el.name in cfg) || el.name === 'model') continue;
     const value = cfg[el.name];
@@ -78,8 +90,6 @@ function syncForm() {
   }
   form.querySelectorAll('input[name="model"]').forEach(el => { el.checked = el.value === cfg.model; });
   document.querySelectorAll('input[name="wall"]').forEach(el => { el.checked = el.value === cfg.wall; });
-  const [min, max] = widthRange(cfg.leaves);
-  form.querySelectorAll('[name="width"]').forEach(el => { el.min = String(min); el.max = String(max); });
   $('#boards-out').textContent = String(cfg.boards);
 }
 
@@ -99,24 +109,24 @@ function setField(key, raw) {
   return true;
 }
 
-function selectModel(id) {
+function configForModel(id) {
   const model = getModel(id);
-  const next = defaultConfig(model.id);
-  DESIGN_KEYS.forEach(key => touched.delete(key));
-  for (const key of touched) if (key in next) next[key] = cfg[key];
+  const sample = PHOTO_SAMPLES[model.id];
+  const next = sample ? parseConfig(sample.config).cfg : defaultConfig(model.id);
+  for (const key of touched) if (!DESIGN_KEYS.includes(key)) next[key] = cfg[key];
   if (!touched.has('width')) next.width = defaultWidth(model, next.leaves);
-  cfg = next;
+  return normalize(next);
+}
+
+function selectModel(id) {
+  cfg = configForModel(id);
+  DESIGN_KEYS.forEach(key => touched.delete(key));
 }
 
 // ---------- Dibujo ----------
-function renderThumbs() {
-  const key = `${cfg.wood}|${cfg.finish}`;
-  if (key === thumbsKey) return;
-  thumbsKey = key;
-  document.querySelectorAll('[data-thumb]').forEach(slot => {
-    const base = { ...defaultConfig(slot.dataset.thumb), wood: cfg.wood, finish: cfg.finish };
-    slot.innerHTML = renderDoor(base, { thumb: true, uid: `t${slot.dataset.thumb}` });
-  });
+function renderSwatches() {
+  if (swatchWood === cfg.wood) return;
+  swatchWood = cfg.wood;
   document.querySelectorAll('#finish-options [data-chip]').forEach(chip => {
     const finish = FINISHES[chip.dataset.chip];
     const tex = `url(${TEXTURES}${cfg.wood}.webp) center/cover`;
@@ -129,50 +139,79 @@ function renderThumbs() {
   });
 }
 
-function renderCategory() {
-  document.querySelectorAll('.cfg-tab').forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.cat === category)));
-  document.querySelectorAll('.model-card').forEach(card => {
-    card.hidden = !(category === 'todos' || card.dataset.cat === category);
-  });
-}
-
-/** Extiende pared y piso del dibujo al fondo del escenario para que no queden franjas. */
-function fitStage() {
-  const stage = $('.cfg-stage');
-  const floor = stage.querySelector('[data-floor]');
-  stage.style.setProperty('--wall', WALLS[cfg.wall].color);
-  stage.style.setProperty('--floor', floorColor(WALLS[cfg.wall].color));
-  if (floor) stage.style.setProperty('--floor-h', `${Math.max(0, stage.getBoundingClientRect().bottom - floor.getBoundingClientRect().top)}px`);
+function renderGallery() {
+  if ($('#paso-modelo').hidden) return;
+  const list = filteredModels();
+  const start = page * PAGE_SIZE;
+  const visible = list.slice(start, start + PAGE_SIZE);
+  if (visible.length !== cards.length || visible.some((model, i) => model.id !== cards[i]?.id)) {
+    cards.forEach(card => card.draw?.dispose());
+    $('#model-grid').innerHTML = visible.map(model => `<label class="model-card"><input type="radio" name="model" value="${model.id}" aria-label="${model.id} ${esc(model.name)}"><span class="model-thumb" aria-hidden="true"></span><span class="model-meta"><span class="model-code">${model.id}</span><span class="model-name">${esc(model.name)}</span></span></label>`).join('');
+    cards = [...$('#model-grid').querySelectorAll('.model-card')].map(label => ({
+      id: label.querySelector('input').value, input: label.querySelector('input'), slot: label.querySelector('.model-thumb'),
+    }));
+  }
+  for (const card of cards) {
+    const active = card.id === cfg.model;
+    card.input.checked = active;
+    const base = active ? cfg : configForModel(card.id);
+    const room = preferredScene(base, scenesFor(base, rooms));
+    const signature = JSON.stringify([base, room?.id]);
+    if (signature === card.signature) continue;
+    card.signature = signature;
+    if (!room || card.roomId !== room.id) {
+      card.draw?.dispose();
+      card.slot.innerHTML = renderDoor(base, { uid: `t${card.id}`, scene: false, textureBase: TEXTURES });
+      card.roomId = room?.id;
+      card.draw = room ? mountScene(card.slot, room, { compact: true, focus: .84 }) : null;
+    }
+    card.draw?.(base);
+  }
+  $('#models-prev').disabled = page === 0;
+  $('#models-next').disabled = start + visible.length === list.length;
+  $('#model-count').textContent = `${start + 1}–${start + visible.length} de ${list.length} diseños`;
 }
 
 function shareUrl() {
-  return `${location.origin}${location.pathname}?${serializeConfig(cfg)}`;
+  const url = new URL(location.pathname, location.origin);
+  url.search = serializeConfig(cfg);
+  if (stage.selectedRoom) url.searchParams.set('amb', stage.selectedRoom);
+  return url.href;
+}
+
+function updateLinks(pushUrl) {
+  const url = shareUrl();
+  const wa = `https://wa.me/${PHONE}?text=${encodeURIComponent(whatsappText(cfg, url))}`;
+  $('#send-whatsapp').href = wa;
+  $('#send-whatsapp-mobile').href = wa;
+  if (pushUrl) {
+    const address = new URL(url);
+    for (const [key, value] of params) if (key.startsWith('utm_') || key === 'fbclid') address.searchParams.append(key, value);
+    history.replaceState(null, '', address);
+  }
 }
 
 function update({ pushUrl = true } = {}) {
   cfg = normalize(cfg);
   const model = getModel(cfg.model);
   const caps = capabilities(cfg);
-  $('#door-preview').innerHTML = renderDoor(cfg, { uid: 'main', textureBase: TEXTURES });
-  fitStage();
   stage.draw({ ...cfg });
-  renderThumbs();
+  renderGallery();
+  renderSwatches();
   syncForm();
   document.querySelectorAll('[data-cap]').forEach(el => {
     el.hidden = el.dataset.cap === 'side' ? cfg.leaves !== 1 || model.track : !caps[el.dataset.cap];
   });
   $('#glass-scope-options').hidden = cfg.glass === 'none';
+  $('#fixed-design').hidden = Object.values(caps).some(Boolean);
   $('#wood-note').textContent = `${WOODS[cfg.wood].note}${model.wood === cfg.wood ? '' : ` Para este modelo sugerimos ${WOODS[model.wood].name.toLowerCase()}.`}`;
-  $('#design-code').textContent = designCode(cfg);
-  $('#stage-code').textContent = `${model.id === LIBRE.id ? 'Diseño libre' : model.id} · ${WOODS[cfg.wood].name}`;
+  $('#stage-code').textContent = `${model.id} · ${CATEGORIES.find(cat => cat.id === model.cat).label}`;
+  $('#stage-material').textContent = `${WOODS[cfg.wood].name} · ${FINISHES[cfg.finish].name} · ${cfg.width} × ${cfg.height} cm`;
   $('#design-name').textContent = model.name;
   $('#design-desc').textContent = model.desc;
   $('#design-spec').innerHTML = describeConfig(cfg).map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
-  const url = shareUrl();
-  const wa = `https://wa.me/${PHONE}?text=${encodeURIComponent(whatsappText(cfg, url))}`;
-  $('#send-whatsapp').href = wa;
-  $('#send-whatsapp-mobile').href = wa;
-  if (pushUrl) history.replaceState(null, '', `?${serializeConfig(cfg)}`);
+  updateLinks(pushUrl);
+  refreshPhoto();
 }
 
 // ---------- Acciones ----------
@@ -199,8 +238,8 @@ async function copyLink() {
   }
 }
 
-async function planImage(textureHref) {
-  const svg = renderDoor(cfg, { uid: 'png', textureHref });
+async function planImage(design, textureHref) {
+  const svg = renderDoor(design, { uid: 'png', textureHref });
   const [, , vw, vh] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
   const h = 1500;
   const w = Math.round((vw / vh) * h);
@@ -211,9 +250,12 @@ async function planImage(textureHref) {
 }
 
 async function downloadImage() {
+  const design = { ...cfg };
+  const button = $('#download-image');
+  button.disabled = true;
   try {
-    const ref = await stage.reference(cfg);
-    const art = ref ? ref.canvas : await planImage(await textureData(cfg.wood));
+    const ref = await stage.reference(design);
+    const art = ref ? ref.canvas : await planImage(design, await textureData(design.wood));
     const w = art.width;
     const h = art.height;
     const band = 170;
@@ -222,22 +264,24 @@ async function downloadImage() {
     g.fillStyle = '#f8f5ee';
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.drawImage(art, (canvas.width - w) / 2, 0, w, h);
-    const model = getModel(cfg.model);
+    const model = getModel(design.model);
     g.fillStyle = '#2c211b';
     g.font = '400 46px "Libre Caslon Display", Georgia, serif';
     g.fillText(`${model.name}`, 50, h + 72);
     g.font = '500 24px "DM Sans", Arial, sans-serif';
     g.fillStyle = '#565d36';
-    g.fillText(`${designCode(cfg)} · ${WOODS[cfg.wood].name} · ${FINISHES[cfg.finish].name} · ${cfg.width} × ${cfg.height} cm`, 50, h + 118);
+    g.fillText(`${designCode(design)} · ${WOODS[design.wood].name} · ${FINISHES[design.finish].name} · ${design.width} × ${design.height} cm`, 50, h + 118);
     g.fillStyle = '#74695d';
     g.fillText('VALDEVEZ · Carpintería a medida · +58 414 033 1941', 50, h + 152);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `valdevez-${designCode(cfg)}.png` });
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `valdevez-${designCode(design)}.png` });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 4000);
     status('Imagen descargada.');
   } catch {
     status('No se pudo generar la imagen en este navegador. Usa «Copiar enlace».');
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -249,22 +293,55 @@ function onFormChange(event) {
   const value = readValue(el);
   if (value === undefined) return;
   if (el.dataset.pair) $(`#${el.dataset.pair}`).value = String(value);
-  if (setField(el.name, value)) update();
+  if (setField(el.name, value)) {
+    update();
+    if (el.type === 'number') el.value = String(cfg[el.name]);
+  }
 }
 
 function bindEvents() {
-  form.addEventListener('input', event => { if (event.target.type !== 'number') onFormChange(event); });
-  form.addEventListener('change', onFormChange);
+  form.addEventListener('input', event => { if (event.target.type === 'range') onFormChange(event); });
+  form.addEventListener('change', event => { if (event.target.type !== 'range') onFormChange(event); });
   form.addEventListener('submit', event => event.preventDefault());
   $('#wall-options').addEventListener('change', event => { if (setField('wall', event.target.value)) update(); });
-  $('#category-tabs').addEventListener('click', event => {
-    const tab = event.target.closest('.cfg-tab');
-    if (!tab) return;
-    category = tab.dataset.cat;
-    renderCategory();
+  $('#category-select').addEventListener('change', event => {
+    category = event.target.value;
+    page = 0;
+    renderGallery();
+  });
+  $('#models-prev').addEventListener('click', () => { page--; renderGallery(); });
+  $('#models-next').addEventListener('click', () => { page++; renderGallery(); });
+  const tabs = [...form.querySelectorAll('[role="tab"]')];
+  const selectTab = tab => {
+    for (const item of tabs) {
+      const active = item === tab;
+      item.setAttribute('aria-selected', String(active));
+      item.tabIndex = active ? 0 : -1;
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+    }
+    renderGallery();
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', event => {
+      const target = { ArrowLeft: (i + tabs.length - 1) % tabs.length, ArrowRight: (i + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      selectTab(tabs[target]);
+      tabs[target].focus();
+    });
+  });
+  const jump = $('#jump-design');
+  let jumpTarget = form;
+  new IntersectionObserver(([entry]) => {
+    jumpTarget = entry.isIntersecting || entry.boundingClientRect.top > 0 ? form : $('#stage');
+    jump.textContent = jumpTarget === form ? 'Personalizar' : 'Ver mi puerta';
+  }, { threshold: 0, rootMargin: '-20% 0px 0px' }).observe($('#stage'));
+  jump.addEventListener('click', () => {
+    jumpTarget.focus({ preventScroll: true });
+    jumpTarget.scrollIntoView({ block: 'start', behavior: 'instant' });
   });
   $('#copy-link').addEventListener('click', copyLink);
-  $('#copy-link-mobile').addEventListener('click', copyLink);
   $('#download-image').addEventListener('click', downloadImage);
   $('#reset-design').addEventListener('click', () => {
     touched.clear();
@@ -276,16 +353,15 @@ function bindEvents() {
 
 buildControls();
 bindEvents();
-new ResizeObserver(fitStage).observe($('.cfg-stage'));
-renderCategory();
 update({ pushUrl: false });
-initAiPhoto({
+loadScenes().then(list => { rooms = list; renderGallery(); updateLinks(false); refreshPhoto(); });
+refreshPhoto = initAiPhoto({
   button: $('#ai-photo'),
   dialog: $('#ai-dialog'),
   getCfg: () => ({ ...cfg }),
   getInputs: c => stage.aiInputs(c),
+  getQuoteUrl: () => $('#send-whatsapp').href,
+  getSample: () => stage.photoSample(cfg),
   serialize: serializeConfig,
   filename: c => `valdevez-${designCode(c)}`,
 });
-const picked = document.querySelector('.model-card input:checked')?.closest('.model-card');
-if (picked) $('#model-grid').scrollTop = picked.offsetTop - 8;

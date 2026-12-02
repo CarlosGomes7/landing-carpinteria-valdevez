@@ -1,73 +1,75 @@
-// "Foto realista con IA": envía la vista actual (puerta en el ambiente o en 3D) al backend,
-// que la mejora con un modelo de imagen respetando el diseño. Solo aparece si el backend tiene IA activa.
-
-/**
- * Dirección de la API (servicio aparte, ver api/). En producción sale de <meta name="valdevez-api">;
- * en local (localhost/127.0.0.1) se usa la API local en el puerto 8787.
- */
+// Las muestras preparadas se abren al instante. Otras configuraciones usan la API de fotos.
 export function apiBase(loc = location, doc = document) {
   if (['localhost', '127.0.0.1'].includes(loc.hostname)) return `${loc.protocol}//${loc.hostname}:8787`;
   return (doc.querySelector('meta[name="valdevez-api"]')?.content || '').replace(/\/+$/, '');
 }
 
-export async function initAiPhoto({ button, dialog, getCfg, getInputs, serialize, filename }) {
-  const API = apiBase();
-  if (!API) return;
-  try {
-    const res = await fetch(`${API}/api/ai/status`, { headers: { Accept: 'application/json' } });
-    if (!res.ok || !(await res.json()).enabled) return;
-  } catch {
-    return;
-  }
-  button.hidden = false;
+export function initAiPhoto({ button, dialog, getCfg, getInputs, getSample, getQuoteUrl, serialize, filename }) {
+  const api = apiBase();
   const view = dialog.querySelector('[data-ai-view]');
   const note = dialog.querySelector('[data-ai-note]');
+  const actions = dialog.querySelector('[data-ai-actions]');
   const download = dialog.querySelector('[data-ai-download]');
+  const quote = dialog.querySelector('[data-ai-quote]');
+  let enabled = false;
+  const refresh = () => { button.hidden = !enabled && !getSample(); };
+  refresh();
+  if (api) {
+    fetch(`${api}/api/ai/status`, { headers: { Accept: 'application/json' } })
+      .then(async res => { enabled = res.ok && (await res.json()).enabled; refresh(); })
+      .catch(() => { /* Las muestras locales siguen disponibles. */ });
+  }
+
   dialog.querySelector('[data-ai-close]').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
 
-  let busy = false;
+  async function generate(cfg) {
+    const inputs = await getInputs(cfg);
+    if (!inputs) throw Error('Elige un ambiente o la vista 3D para crear la foto.');
+    const res = await fetch(`${api}/api/ai/foto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'puertas', config: serialize(cfg), scene: inputs.scene.id,
+        image: inputs.image.toDataURL('image/jpeg', .86), door: inputs.door.toDataURL('image/jpeg', .9),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.image) throw Error(data.error || 'No pudimos crear la foto ahora.');
+    const ext = data.image.startsWith('data:image/webp') ? 'webp' : data.image.startsWith('data:image/png') ? 'png' : 'jpg';
+    return { src: data.image, scene: inputs.scene.id, ext };
+  }
+
   button.addEventListener('click', async () => {
-    if (busy) return;
-    busy = true;
+    if (button.disabled) return;
     button.disabled = true;
     const cfg = getCfg();
-    let scene = null;
-    dialog.dataset.state = 'loading';
-    view.innerHTML = '<div class="ai-loading" role="status"><span class="ai-spinner" aria-hidden="true"></span><strong>Creando tu foto realista…</strong><span>Estamos construyendo y fotografiando tu puerta. Puede tardar hasta un minuto.</span></div>';
+    const sample = getSample();
+    quote.href = getQuoteUrl();
+    actions.hidden = true;
     note.textContent = '';
-    download.hidden = true;
+    dialog.dataset.state = 'loading';
+    view.innerHTML = `<div class="ai-loading" role="status"><span class="ai-spinner" aria-hidden="true"></span><strong>${sample ? 'Abriendo tu foto…' : 'Creando tu foto realista…'}</strong></div>`;
     dialog.showModal();
     try {
-      const inputs = await getInputs(cfg);
-      if (!inputs) throw new Error('Elige la vista «Ambientes» o «3D con medidas» para crear la foto.');
-      scene = inputs.scene;
-      const image = inputs.image.toDataURL('image/jpeg', 0.86);
-      const door = inputs.door.toDataURL('image/jpeg', 0.9);
-      const res = await fetch(`${API}/api/ai/foto`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product: 'puertas', config: serialize(cfg), scene: scene.id, image, door }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.image) throw new Error(data.error || 'No pudimos crear la foto ahora.');
-      dialog.dataset.state = 'done';
+      const photo = sample ? { src: sample.src, scene: sample.room, ext: 'webp' } : await generate(cfg);
       const img = new Image();
-      img.alt = `Foto realista de tu puerta en ${scene.name.toLowerCase()}`;
-      img.src = data.image;
+      img.alt = `Vista fotográfica de la puerta ${cfg.model} en el ambiente elegido`;
+      img.src = photo.src;
+      await img.decode();
       view.replaceChildren(img);
-      note.textContent = 'Foto generada con IA a partir de tu diseño. Es una imagen referencial: los detalles finales se confirman con el maestro carpintero.';
-      download.href = data.image;
-      download.download = `${filename(cfg)}-${scene.id}-foto.${data.image.startsWith('data:image/png') ? 'png' : 'jpg'}`;
-      download.hidden = false;
+      dialog.dataset.format = img.naturalWidth > img.naturalHeight ? 'landscape' : 'portrait';
+      dialog.dataset.state = 'done';
+      note.textContent = 'Imagen de referencia generada con IA. La cotización incluye el modelo, los materiales y las medidas que elegiste.';
+      download.href = photo.src;
+      download.download = `${filename(cfg)}-${photo.scene}-foto.${photo.ext}`;
+      actions.hidden = false;
     } catch (error) {
       dialog.dataset.state = 'error';
-      view.innerHTML = '';
-      const p = Object.assign(document.createElement('p'), { className: 'ai-error', textContent: error.message || 'No pudimos crear la foto ahora.' });
-      view.append(p);
+      view.replaceChildren(Object.assign(document.createElement('p'), { className: 'ai-error', textContent: error.message || 'No pudimos abrir la foto ahora.' }));
     } finally {
-      busy = false;
       button.disabled = false;
     }
   });
+  return refresh;
 }

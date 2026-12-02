@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { coverLayout, targetGaze, damp, FACE } from './dist/motion-math.js';
 import { MODELS, LIBRE, WOODS, FINISHES } from './dist/puertas/catalog.js';
-import { parseConfig, serializeConfig, defaultConfig, normalize, whatsappText } from './dist/puertas/state.js';
+import { parseConfig, serializeConfig, defaultConfig, defaultWidth, normalize, whatsappText } from './dist/puertas/state.js';
 import { renderDoor } from './dist/puertas/render.js';
+import { sceneGeometry, frameScene, scenesFor } from './dist/puertas/scenes.js';
+import { PHOTO_SAMPLES, matchingSample } from './dist/puertas/samples.js';
 
 // Verify cursor mapping for wide, tablet and narrow cover crops.
 for (const [width,height] of [[1440,570],[1024,505],[390,405],[320,405],[1920,650]]) {
@@ -62,6 +64,11 @@ MODELS.forEach((model, i) => {
   const cfg = normalize({ ...defaultConfig(model.id), wood: woods[i % woods.length], finish: finishes[i % finishes.length], width: 70 + i, height: 200 + (i % 40), qty: 1 + (i % 5), side: i % 2 ? 'i' : 'd', peephole: i % 3 === 0 });
   assert.deepEqual(parseConfig(serializeConfig(cfg)).cfg, cfg, `La URL no reproduce ${model.id}`);
 });
+for (const model of MODELS.filter(model => !model.fixedLeaves && !model.pivot && !model.track)) {
+  const leaves = model.leaves === 1 ? 2 : 1;
+  const cfg = normalize({ ...defaultConfig(model.id), leaves, width: defaultWidth(model, leaves) });
+  assert.deepEqual(parseConfig(serializeConfig(cfg)).cfg, cfg, `El enlace debe conservar el ancho al cambiar las hojas de ${model.id}`);
+}
 const hostile = parseConfig('m=../../etc&w=%3Cscript%3E&an=99999&al=-4&c=1e9&l=7');
 assert.equal(hostile.cfg.model, 'V01');
 assert.equal(hostile.cfg.wood, defaultConfig('V01').wood);
@@ -76,6 +83,26 @@ assert.match(cfgHtml, /lang="es"/);
 for (const m of cfgHtml.matchAll(/(?:src|href)="(\/[^"#?]*)"/g)) assert(fs.existsSync(path.join('dist', m[1])), `Falta ${m[1]}`);
 // Ambientes: cada escena tiene foto, vano válido y hay al menos 3 por tipo de puerta; cada madera tiene textura.
 const scenes = JSON.parse(fs.readFileSync('dist/puertas/escenas/scenes.json', 'utf8'));
+for (const sample of Object.values(PHOTO_SAMPLES)) {
+  const cfg = parseConfig(sample.config).cfg;
+  assert(fs.existsSync(path.join('dist', sample.src)));
+  assert.equal(matchingSample({ ...cfg, qty: 3 }), sample);
+  assert.equal(matchingSample({ ...cfg, side: 'i' }), null);
+  assert.equal(matchingSample({ ...cfg, width: cfg.width + 1 }), null);
+  assert.equal(matchingSample({ ...cfg, finish: 'blanco' }), null);
+}
+for (const [width, height, leaves] of [[50, 300, 1], [90, 210, 1], [100, 240, 2], [320, 150, 4]]) {
+  const cfg = { width, height, leaves };
+  for (const scene of scenesFor(cfg, scenes)) {
+    const geo = sceneGeometry(scene, cfg);
+    assert(Math.abs(geo.opening / (geo.bottom - geo.top) - width / height) < 1e-9);
+    const frame = frameScene(geo, 960, 1280, .81);
+    for (const [x, y] of geo.quad) {
+      assert(x * frame.scale + frame.x >= 0 && x * frame.scale + frame.x <= 960, 'La foto debe incluir todo el ancho');
+      assert(y * frame.scale + frame.y >= 0 && y * frame.scale + frame.y <= 1280, 'La foto debe incluir todo el alto');
+    }
+  }
+}
 for (const kind of ['single', 'double']) assert(scenes.filter(s => s.kind === kind).length >= 3, `Faltan ambientes ${kind}`);
 for (const s of scenes) {
   for (const suffix of ['', '-sm']) assert(fs.existsSync(`dist/puertas/escenas/${s.id}${suffix}.webp`), `Falta la foto ${s.id}${suffix}`);

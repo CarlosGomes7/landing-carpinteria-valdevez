@@ -1,8 +1,7 @@
 // Vista 3D de producto: la puerta flota en un estudio, girada para mostrar su espesor, con sombra y cotas.
 // Proyección en perspectiva real (giro sobre el eje vertical) dibujada en canvas por franjas verticales.
-import { getModel } from './catalog.js';
-import { renderDoor } from './render.js';
-import { textureData } from './scenes.js';
+import { getModel, FINISHES } from './catalog.js';
+import { doorSurface, textureData } from './scenes.js';
 
 export const thicknessOf = cfg => (getModel(cfg.model).cat === 'entrada' ? 5.5 : 4.5);
 const loadImage = src => new Promise((resolve, reject) => {
@@ -14,11 +13,7 @@ const loadImage = src => new Promise((resolve, reject) => {
 
 /** Rasteriza la cara frontal (con textura y relieve) y la textura para el canto. */
 async function doorAssets(cfg) {
-  const texture = await textureData(cfg.wood);
-  const h = 1400;
-  const w = Math.round((cfg.width / cfg.height) * h);
-  const svg = renderDoor(cfg, { photo: true, textureHref: texture, uid: 'd3' }).replace('<svg ', `<svg width="${w}" height="${h}" `);
-  const [front, wood] = await Promise.all([loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`), loadImage(texture)]);
+  const [front, wood] = await Promise.all([doorSurface(cfg), textureData(cfg.wood).then(loadImage)]);
   return { front, wood };
 }
 
@@ -33,7 +28,7 @@ export function drawDoor3d(g, cw, ch, cfg, assets, angle, dpr = 1) {
   const T = thicknessOf(cfg);
   const th = (angle * Math.PI) / 180;
   const D = Math.max(W, H) * 3.2;
-  const f = (ch * 0.67 * D) / H;
+  const f = Math.min(ch * .67 / H, cw * .72 / W) * D;
   const cx = cw / 2;
   const cy = ch * 0.52;
   const rot = ([x, y, z]) => [x * Math.cos(th) + z * Math.sin(th), y, -x * Math.sin(th) + z * Math.cos(th)];
@@ -98,7 +93,19 @@ export function drawDoor3d(g, cw, ch, cfg, assets, angle, dpr = 1) {
   const edgeVisible = Math.abs(angle) > 2;
   const drawEdge = () => {
     strips(assets.wood, 0, assets.wood.width * 0.08, u => column(edgeX, u * T), 12);
-    shadeFace([[edgeX, -H / 2, 0], [edgeX, -H / 2, T], [edgeX, H / 2, T], [edgeX, H / 2, 0]], 0.32, 0.42);
+    const edge = [[edgeX, -H / 2, 0], [edgeX, -H / 2, T], [edgeX, H / 2, T], [edgeX, H / 2, 0]];
+    const finish = FINISHES[cfg.finish];
+    if (finish.color) {
+      const [first, ...rest] = edge.map(proj);
+      g.save();
+      g.fillStyle = finish.color;
+      g.globalAlpha = finish.type === 'paint' ? .9 : Math.min(.9, finish.amount * 1.25);
+      if (finish.type === 'tint') g.globalCompositeOperation = 'multiply';
+      g.beginPath(); g.moveTo(first[0], first[1]);
+      rest.forEach(([x, y]) => g.lineTo(x, y));
+      g.closePath(); g.fill(); g.restore();
+    }
+    shadeFace(edge, 0.24, 0.38);
   };
   const drawFront = () => {
     strips(assets.front, 0, assets.front.width, u => column(-W / 2 + u * W, 0), Math.max(60, Math.round(W * 1.6)));
@@ -163,7 +170,7 @@ export function mountDoor3d(host) {
   let angle = START;
   let cfg = null;
   let assets = null;
-  let assetsKey = '';
+  let assetsRequest;
   let frame = 0;
 
   const paint = () => {
@@ -194,21 +201,20 @@ export function mountDoor3d(host) {
 
   return {
     async draw(next) {
+      const request = doorAssets(next);
+      assetsRequest = request;
+      const loaded = await request;
+      if (request !== assetsRequest) return;
       cfg = next;
-      const key = JSON.stringify(next);
-      if (key !== assetsKey) {
-        assetsKey = key;
-        const loaded = await doorAssets(next);
-        if (assetsKey !== key) return;
-        assets = loaded;
-      }
+      assets = loaded;
       schedule();
     },
     /** Imagen 4:3 de la vista actual, para la foto con IA o la descarga. */
-    async snapshot(width = 1280) {
+    async snapshot(design) {
+      const width = 1280;
+      const currentAngle = angle;
       const c = Object.assign(document.createElement('canvas'), { width, height: Math.round((width * 3) / 4) });
-      if (!assets) assets = await doorAssets(cfg);
-      drawDoor3d(c.getContext('2d'), c.width, c.height, cfg, assets, angle);
+      drawDoor3d(c.getContext('2d'), c.width, c.height, design, await doorAssets(design), currentAngle);
       return c;
     },
   };

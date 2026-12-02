@@ -48,7 +48,9 @@ function describeLayout(cfg) {
   const parts = [];
   const panels = count('panel') + count('arch');
   if (panels) {
-    if (layout.dir === 'rows') {
+    if (panels === 1 && count('louver')) {
+      parts.push('one upper panel above a lower louvred section');
+    } else if (layout.dir === 'rows') {
       const perRow = layout.items.map(it => (it.node.leaf ? 1 : it.node.dir === 'cols' ? it.node.items.length : leavesOf(it.node).length));
       const total = perRow.reduce((a, b) => a + b, 0);
       const weights = layout.items.map(it => it.w);
@@ -62,14 +64,19 @@ function describeLayout(cfg) {
         parts.push(`row heights from top to bottom are about ${weights.map(w => `${Math.round((w / sum) * 100)}%`).join(', ')} of the panel area`);
       }
     } else if (layout.dir === 'cols') {
-      parts.push(`an asymmetric layout: a narrow full-height panel beside a column of ${leaves.length - 1} stacked panels`);
+      parts.push(`an asymmetric layout: on the first leaf a narrow full-height panel on the left and a wider right column of ${leaves.length - 1} stacked panels`);
     } else {
       parts.push('one single large panel');
     }
     if (count('arch')) parts.push('the upper panel has a gently arched (segmental) top');
     const allGlass = cfg.glass !== 'none' && cfg.glassScope === 'all';
     if (!allGlass) parts.push(PROFILE_EN[cfg.profile]);
-    if (cfg.glass !== 'none') parts.push(`${GLASS_EN[cfg.glass]} fitted in ${cfg.glassScope === 'all' ? 'every panel' : 'the top panel row only'}`);
+    if (cfg.glass !== 'none') {
+      let placement = 'the top panel row only';
+      if (allGlass) placement = 'every panel opening';
+      else if (layout.dir === 'cols') placement = 'both the full-height narrow opening and the uppermost opening beside it; the two lower stacked panels stay solid wood';
+      parts.push(`${GLASS_EN[cfg.glass]} fitted in ${placement}`);
+    }
   }
   if (count('bv')) parts.push(`exactly ${cfg.boards} vertical planks per section, separated by fine V-grooves`);
   if (count('bh')) parts.push(`exactly ${cfg.boards} horizontal planks per section, separated by fine V-grooves`);
@@ -89,7 +96,7 @@ function describeLayout(cfg) {
 
 function describeHardware(cfg) {
   const model = getModel(cfg.model);
-  const where = cfg.leaves === 1 ? `on the ${cfg.side === 'd' ? 'right' : 'left'} edge` : 'at the centre meeting stiles, one per leaf';
+  const where = cfg.leaves === 1 ? `on the ${cfg.side === 'd' ? 'right' : 'left'} edge` : 'at the centre meeting stiles, a pair of handles as drawn';
   const items = [`${METAL_EN[cfg.metal]} ${HANDLE_EN[cfg.handle]} ${where}`];
   if (cfg.peephole) items.push('a small door viewer (peephole) at eye level, set in solid wood and never in the glass, exactly where the design drawing shows it');
   if (model.track) items.push('the door hangs as a sliding barn door from a slim matte black steel rail with two rollers just above the opening');
@@ -98,14 +105,14 @@ function describeHardware(cfg) {
 }
 
 /** Versión del prompt: forma parte de la clave de caché, así un cambio de prompt no reutiliza fotos viejas. */
-export const PROMPT_VERSION = 'v6';
+export const PROMPT_VERSION = 'v7';
 const thicknessOf = cfg => (getModel(cfg.model).cat === 'entrada' ? 5.5 : 4.5);
 const cm = n => `${String(n).replace('.', ',')} cm`;
 
 /** Instrucciones de material, relieve y herrajes comunes a todos los encuadres. */
 function doorBrief(cfg) {
   const model = getModel(cfg.model);
-  const leavesText = cfg.leaves === 1 ? 'a single-leaf door' : cfg.leaves === 2 ? 'a double door with two identical leaves' : 'a four-leaf folding door';
+  const leavesText = cfg.leaves === 1 ? 'a single-leaf door' : cfg.leaves === 2 ? 'a double door with two mirror-paired leaves' : 'a four-leaf folding door';
   const construction = model.flush ? 'solid wood flush construction with no visible frame' : `solid wood frame-and-panel construction with ${STILES[cfg.stile].cm} cm stiles and rails`;
   return {
     design: [leavesText, construction, ...describeLayout(cfg)].join('; '),
@@ -126,11 +133,23 @@ const DESIGN_SHEET = (brief) => [
   '- Every flat panel is one single smooth piece of wood: never add seams, joints, planks or lines that are not drawn in it.',
 ];
 
-const RELIEF = [
-  '- Build it as a REAL, physical, handcrafted solid wood door and photograph it. Never paste or reuse the flat drawing: every surface must be re-created as real material under real light.',
-  '- Depth must be obvious at first glance: recessed panels sit about 2 cm deep, with crisp dark shadow lines along their upper and side inner edges and bright highlights on the opposite edges; raised panels show clearly lit bevels; every V-groove between planks is a real channel with a dark shadow line and a fine highlight; mouldings catch light on their curves; glass shows real reflections and translucency.',
-  '- Wood: authentic grain that follows each piece (vertical on stiles and vertical planks, horizontal on rails and horizontal planks), visible pores, natural tone variation between boards, crisp machined arrises, flawless joinery and a satin sheen catching the light.',
-];
+function surfaceDetails(cfg) {
+  const parts = leavesOf(buildLayout(cfg)).map(item => item.leaf);
+  const panelled = parts.some(kind => kind === 'panel' || kind === 'arch');
+  const details = ['- Photograph the physical joinery under a single consistent light source. Match the exposure, white balance, contact shadows and reflected light of the surroundings. Keep the entire door in focus.'];
+  details.push(cfg.finish === 'blanco' || cfg.finish === 'oliva' || cfg.finish === 'negro'
+    ? '- The painted colour covers every wooden piece and exposed edge evenly. Let the selected sheen and slight surface texture reveal the construction.'
+    : '- Match the wood colour in the elevation. Give each piece continuous, fine, life-size grain with subtle board-to-board variation: lengthwise on stiles, crosswise on rails, and along each diagonal in a chevron. Keep the selected finish and sheen.');
+  if (panelled && !(cfg.glass !== 'none' && cfg.glassScope === 'all')) {
+    const profile = { plano: 'flat recessed panels sit about 2 cm deep with narrow contact shadows', relieve: 'raised fields have sloped, grain-bearing bevels that catch the side light', moldura: 'the moulded profile catches a fine highlight along its curved bead' };
+    details.push(`- On the wooden panels, ${profile[cfg.profile]}. Keep the exact outline and section sizes in the drawing.`);
+  }
+  if (panelled && cfg.glass !== 'none') {
+    const optics = { esmerilado: 'softly diffuse transmitted light; forms beyond the pane are indistinct', acanalado: 'vertical flutes refract the room in fine, evenly spaced bands', transparente: 'a subtle room reflection overlaps the view through the clear pane' };
+    details.push(`- For the specified glass only, show ${optics[cfg.glass]}. Seat each pane in a slim wood glazing bead.`);
+  }
+  return details;
+}
 
 export function buildDoorPrompt(cfg, sceneId) {
   const brief = doorBrief(cfg);
@@ -146,7 +165,7 @@ export function buildDoorPrompt(cfg, sceneId) {
       'THE SHOT:',
       '- The door floats in mid-air a few centimetres above the floor of a seamless warm light-grey studio cyclorama, turned at the same three-quarter angle as the mock-up so that its solid edge and thickness are clearly visible, with a soft, diffuse contact shadow on the floor beneath it.',
       `- Material: ${brief.material}.`,
-      ...RELIEF,
+      ...surfaceDetails(cfg),
       '- Show the solid wood edge: the thickness face with fine end grain and a subtle rim light along it.',
       `- Hardware: ${brief.hardware}, with realistic metallic reflections.`,
       `- Dimension lines exactly where the mock-up has them, with exactly these labels: "${cm(cfg.width)}" (width), "${cm(cfg.height)}" (height) and "${cm(T)}" (thickness). Thin, elegant dark-grey architectural lines with small end ticks and clean sans-serif labels on small light tags. No other text, no logos, no watermarks, no people.`,
@@ -168,8 +187,8 @@ export function buildDoorPrompt(cfg, sceneId) {
     `- Install the door into the empty doorway: closed, hung inside the existing casing and filling the whole opening edge to edge, from the head of the casing down to the floor (real size ${cfg.width} x ${cfg.height} cm). Nothing dark may remain visible around it.`,
     '- The door is the subject: it fills most of the frame, seen straight on at chest height with natural lens perspective, with only a little wall, casing and floor around it.',
     `- Material: ${brief.material}.`,
-    ...RELIEF,
-    '- Real-photo details: soft natural daylight from a window to one side, gentle light falloff across the door, true-to-life wood colour, soft reflections on the satin finish, a crisp painted casing and baseboard, a soft contact shadow where the door meets the casing and the floor, and a natural reflection if the floor is shiny.',
+    ...surfaceDetails(cfg),
+    '- Keep the direction of light, highlights on the hardware and floor reflectivity consistent with the supplied room. Preserve a fine shadow gap around the leaf and realistic occlusion behind the handle and where wood meets glass.',
     `- Hardware: ${brief.hardware}, real metal with natural reflections.`,
     `- Room mood: ${mood}.`,
     '- The result must feel warm, high-end and real, so that anyone who sees it thinks "I want exactly this door in my home". Sharp focus on the door, balanced exposure, no heavy filters. No people, no text, no logos, no watermarks.',

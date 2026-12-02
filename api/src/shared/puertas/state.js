@@ -99,7 +99,9 @@ export function parseConfig(search) {
     const value = valid(params.get(param));
     if (value !== undefined) { cfg[key] = value; touched.add(key); }
   }
-  return { cfg: normalize(cfg), touched };
+  const normalized = normalize(cfg);
+  if (touched.has('leaves') && !touched.has('width')) normalized.width = defaultWidth(getModel(cfg.model), normalized.leaves);
+  return { cfg: normalized, touched };
 }
 
 export function serializeConfig(cfg) {

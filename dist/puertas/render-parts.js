@@ -32,13 +32,15 @@ export function grainDefs(uid, tone, seed) {
 
 /**
  * Patrones con la foto de la madera: vertical (montantes, tablas) y horizontal (travesaños), tres desfases cada uno.
- * El mosaico mide 60 × 300 cm, más alto que cualquier puerta, para que no aparezcan cortes horizontales en la veta.
+ * Las copias reflejadas unen los extremos de la foto sin saltos de tono en paneles largos y diagonales.
  */
 export function texturePatterns(uid, href) {
   const offsets = [[0, 0], [23, -71], [41, -150]];
-  const pattern = (id, rotate, [dx, dy]) => `<pattern id="${uid}-${id}" patternUnits="userSpaceOnUse" width="60" height="300" patternTransform="${rotate ? 'rotate(90) ' : ''}translate(${dx} ${dy})">`
-    + `<image href="${href}" width="60" height="300" preserveAspectRatio="none"/></pattern>`;
-  return offsets.map((o, i) => pattern(`tv${i}`, false, o) + pattern(`th${i}`, true, o)).join('');
+  const pattern = (id, angle, [dx, dy]) => `<pattern id="${uid}-${id}" patternUnits="userSpaceOnUse" width="120" height="600" patternTransform="rotate(${angle}) translate(${dx} ${dy})"><use href="#${uid}-tile"/></pattern>`;
+  return `<image id="${uid}-grain" href="${href}" width="60" height="300" preserveAspectRatio="none"/>`
+    + `<g id="${uid}-tile"><use href="#${uid}-grain"/><use href="#${uid}-grain" transform="translate(120 0) scale(-1 1)"/><use href="#${uid}-grain" transform="translate(0 600) scale(1 -1)"/><use href="#${uid}-grain" transform="translate(120 600) scale(-1 -1)"/></g>`
+    + offsets.map((o, i) => pattern(`tv${i}`, 0, o) + pattern(`th${i}`, 90, o)
+      + pattern(`up${i}`, 55, o) + pattern(`down${i}`, -55, o)).join('');
 }
 
 /** Acabado sobre la textura: tinte (multiplicar) o laca (color sólido con un rastro de veta). */
@@ -84,19 +86,20 @@ export function grainLines(tone, x, y, w, h, vertical, seed) {
 }
 
 export function glassDefs(uid) {
-  return `<linearGradient id="${uid}-ge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f8f5"/><stop offset="1" stop-color="#d9e0dc"/></linearGradient>`
-    + `<linearGradient id="${uid}-gt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5f7880"/><stop offset=".55" stop-color="#a9c0c5"/><stop offset="1" stop-color="#6c858c"/></linearGradient>`
-    + `<linearGradient id="${uid}-gs" x1="0" y1="0" x2="1" y2="1"><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".38" stop-color="#fff" stop-opacity=".35"/><stop offset=".44" stop-color="#fff" stop-opacity="0"/><stop offset=".52" stop-color="#fff" stop-opacity=".18"/><stop offset=".56" stop-color="#fff" stop-opacity="0"/></linearGradient>`
-    + `<pattern id="${uid}-gr" width="1.6" height="10" patternUnits="userSpaceOnUse"><rect width=".7" height="10" fill="#fff" fill-opacity=".55"/><rect x="1.25" width=".35" height="10" fill="#4d5a57" fill-opacity=".14"/></pattern>`;
+  return `<linearGradient id="${uid}-ge" x2=".8" y2="1"><stop stop-color="#ebece0"/><stop offset=".34" stop-color="#d4dacf"/><stop offset=".63" stop-color="#b7beb3"/><stop offset="1" stop-color="#9caa9e"/></linearGradient>`
+    + `<linearGradient id="${uid}-gt" x2=".86" y2=".72"><stop stop-color="#657c78"/><stop offset=".28" stop-color="#c5d4cf"/><stop offset=".55" stop-color="#a3b6ad"/><stop offset="1" stop-color="#6a7b72"/></linearGradient>`
+    + `<linearGradient id="${uid}-gs" x2=".95" y2=".23"><stop stop-color="#fff" stop-opacity=".26"/><stop offset=".21" stop-color="#fff" stop-opacity=".07"/><stop offset=".26" stop-color="#fff" stop-opacity=".38"/><stop offset=".45" stop-color="#fff" stop-opacity=".28"/><stop offset=".47" stop-color="#fff" stop-opacity=".04"/><stop offset=".52" stop-color="#fff" stop-opacity=".22"/><stop offset=".64" stop-color="#fff" stop-opacity=".15"/><stop offset=".68" stop-color="#fff" stop-opacity="0"/></linearGradient>`
+    + `<linearGradient id="${uid}-ridge"><stop stop-color="#687c72" stop-opacity=".6"/><stop offset=".34" stop-color="#f4f9ec" stop-opacity=".68"/><stop offset="1" stop-color="#b9c8ba" stop-opacity=".16"/></linearGradient>`
+    + `<pattern id="${uid}-gr" width="1.6" height="8" patternUnits="userSpaceOnUse"><rect width="1.6" height="8" fill="url(#${uid}-ridge)"/></pattern>`;
 }
 
 /** Vidrio sobre una forma (path d), con junquillo perimetral. */
 export function glass(uid, type, d, k) {
   const base = type === 'transparente' ? `url(#${uid}-gt)` : `url(#${uid}-ge)`;
   let out = `<path d="${d}" fill="${base}"/>`;
-  if (type === 'transparente') out += `<path d="${d}" fill="url(#${uid}-gs)"/>`;
+  out += `<path d="${d}" fill="url(#${uid}-gs)" opacity="${type === 'esmerilado' ? '.42' : '1'}"/>`;
   if (type === 'acanalado') out += `<path d="${d}" fill="url(#${uid}-gr)"/>`;
-  return out + `<path d="${d}" fill="none" stroke="#000" stroke-opacity=".38" stroke-width="${f(0.6 * k)}"/>`;
+  return out + `<path d="${d}" fill="none" stroke="#3b3026" stroke-opacity=".72" stroke-width="${f(1.45 * k)}"/><path d="${d}" fill="none" stroke="#edebd9" stroke-opacity=".63" stroke-width="${f(.4 * k)}"/>`;
 }
 
 export function metalDefs(uid, metal) {

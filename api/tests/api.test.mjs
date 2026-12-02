@@ -150,6 +150,11 @@ test('el prompt describe con exactitud cada tipo de diseño', () => {
   assert.match(p('m=V01&hc=acero&s=i'), /brushed stainless steel lever handle on a round rose on the left edge/);
   assert.doesNotMatch(p('m=V01'), /undefined|NaN/);
   assert.match(p('m=V01'), /recessed panels sit about 2 cm deep/);
+  const asymmetric = p('m=V46&p=relieve&g=esmerilado&hd=pomo&hc=acero&mi=1');
+  assert.match(asymmetric, /full-height narrow opening and the uppermost opening beside it/);
+  assert.match(asymmetric, /lower stacked panels stay solid wood/);
+  assert.match(asymmetric, /brushed stainless steel round knob on the right edge/);
+  assert.doesNotMatch(p('m=V59'), /recessed panels sit about 2 cm deep/);
 });
 
 test('el prompt de estudio pide la puerta flotando con sus medidas exactas', () => {

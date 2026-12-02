@@ -1,77 +1,110 @@
-// Escenario del configurador: ambientes fotográficos (3 escenas), vista 3D con medidas o plano.
-import { loadScenes, scenesFor, mountScene, sceneCanvas, textureData, scenePlate, doorElevation } from './scenes.js';
+// El visor comparte la configuración y el encuadre con las descargas.
+import { WALLS } from './catalog.js';
+import { renderDoor } from './render.js';
+import { floorColor } from './render-parts.js';
+import { matchingSample } from './samples.js';
+import { loadScenes, scenesFor, preferredScene, mountScene, sceneCanvas, scenePlate, doorElevation, TEXTURES } from './scenes.js';
 import { mountDoor3d } from './door3d.js';
 
-export function createStage(root) {
+const ZOOM = [0, .84, 1.65];
+const SHORT_NAMES = { entrada: 'Entrada', 'casa-doble': 'Entrada', 'reuniones-doble': 'Reuniones' };
+
+export function createStage(root, { initialScene, onSceneChange, onViewChange } = {}) {
   const main = root.querySelector('#scene-main');
   const strip = root.querySelector('#scene-strip');
-  const studioHost = root.querySelector('#studio-view');
+  const preview = root.querySelector('#door-preview');
   const buttons = root.querySelectorAll('.cfg-view-toggle button');
-  const zoomBtn = root.querySelector('#scene-zoom');
-  const FOCUS = 0.8; // la puerta ocupa el 80 % del alto de la foto principal
-  let focusOn = true;
-  let view = root.dataset.view || 'photo';
+  const zoomOut = root.querySelector('#zoom-out');
+  const zoomIn = root.querySelector('#zoom-in');
+  let zoom = 1;
+  let view = root.dataset.view;
   let scenes = [];
-  let set = [];
-  let active = 0;
-  let drawMain = null;
-  let drawThumbs = [];
-  let studio = null;
-  let key = '';
-  let lastCfg = null;
+  let preferredId = initialScene;
+  let roomId, drawMain, studio, lastCfg;
+  let thumbs = [];
   let frame = 0;
 
   function setView(next) {
-    view = next === 'photo' && !scenes.length ? 'studio' : next;
+    view = next;
     root.dataset.view = view;
     buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-    if (view === 'studio' && !studio) studio = mountDoor3d(studioHost);
+    if (view === 'studio' && !studio) studio = mountDoor3d(root.querySelector('#studio-view'));
     if (lastCfg) draw(lastCfg);
+    onViewChange?.();
   }
   buttons.forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
-  zoomBtn?.addEventListener('click', () => {
-    focusOn = !focusOn;
-    drawMain?.setFocus(focusOn);
-    zoomBtn.setAttribute('aria-pressed', String(!focusOn));
-    zoomBtn.querySelector('span').textContent = focusOn ? 'Ver ambiente completo' : 'Acercar a la puerta';
-  });
+  function setZoom(value) {
+    zoom = Math.max(0, Math.min(ZOOM.length - 1, value));
+    zoomOut.disabled = zoom === 0;
+    zoomIn.disabled = zoom === ZOOM.length - 1;
+    drawMain?.setFocus(ZOOM[zoom]);
+  }
+  zoomOut.addEventListener('click', () => setZoom(zoom - 1));
+  zoomIn.addEventListener('click', () => setZoom(zoom + 1));
 
-  function build(list) {
-    set = list;
-    active = Math.min(active, list.length - 1);
-    drawMain = mountScene(main, set[active], { focus: FOCUS });
-    drawMain.setFocus(focusOn);
-    main.setAttribute('aria-label', `Tu puerta en: ${set[active].name}`);
-    strip.innerHTML = '';
-    drawThumbs = set.map((scene, i) => {
+  function selectedScene(cfg) {
+    const list = scenesFor(cfg, scenes);
+    return list.find(s => s.id === preferredId) || preferredScene(cfg, list);
+  }
+
+  function buildStrip(list) {
+    thumbs.forEach(item => item.draw.dispose());
+    strip.replaceChildren();
+    thumbs = list.map(scene => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'scene-thumb';
-      btn.setAttribute('aria-pressed', String(i === active));
-      const preview = document.createElement('span');
-      preview.className = 'scene-thumb-view';
-      const label = Object.assign(document.createElement('span'), { className: 'scene-thumb-name', textContent: scene.name });
+      btn.setAttribute('aria-label', scene.name);
+      const preview = Object.assign(document.createElement('span'), { className: 'scene-thumb-view' });
+      preview.setAttribute('aria-hidden', 'true');
+      const label = Object.assign(document.createElement('span'), { className: 'scene-thumb-name', textContent: SHORT_NAMES[scene.id] || scene.name });
       btn.append(preview, label);
-      btn.addEventListener('click', () => { active = i; key = ''; draw(lastCfg); });
       strip.append(btn);
-      return mountScene(preview, scene, { compact: true });
+      btn.addEventListener('click', () => {
+        preferredId = scene.id;
+        draw(lastCfg);
+        onSceneChange?.();
+      });
+      return { scene, btn, draw: mountScene(preview, scene, { compact: true }) };
     });
   }
+
+  function fitPlan() {
+    const floor = preview.querySelector('[data-floor]');
+    if (floor && preview.clientHeight) preview.style.setProperty('--floor-h', `${preview.getBoundingClientRect().bottom - floor.getBoundingClientRect().top}px`);
+  }
+  new ResizeObserver(fitPlan).observe(preview);
 
   function paint() {
     frame = 0;
     const cfg = lastCfg;
     if (!cfg) return;
-    if (view === 'studio') { studio.draw(cfg); return; }
-    if (view !== 'photo' || !scenes.length) return;
+    if (view === 'plan') {
+      const wall = WALLS[cfg.wall].color;
+      preview.style.setProperty('--wall', wall);
+      preview.style.setProperty('--floor', floorColor(wall));
+      preview.innerHTML = renderDoor(cfg, { uid: 'plan', textureBase: TEXTURES });
+      fitPlan();
+      return;
+    }
+    if (view === 'studio') { studio.draw(cfg).catch(() => setView('plan')); return; }
     const list = scenesFor(cfg, scenes);
-    const k = `${list.map(s => s.id).join()}|${active}`;
-    if (k !== key) { key = k; build(list); }
+    if (!list.length) return;
+    const scene = selectedScene(cfg);
+    if (thumbs[0]?.scene.id !== list[0].id) buildStrip(list);
+    if (roomId !== scene.id) {
+      drawMain?.dispose();
+      roomId = scene.id;
+      main.replaceChildren();
+      drawMain = mountScene(main, scene, { focus: ZOOM[zoom], onError: () => setView('plan') });
+    }
+    main.setAttribute('aria-label', `Tu puerta en ${scene.name.toLowerCase()}`);
     drawMain(cfg);
-    drawThumbs.forEach(fn => fn(cfg));
+    for (const item of thumbs) {
+      item.btn.setAttribute('aria-pressed', String(item.scene === scene));
+      item.draw(cfg);
+    }
   }
-
-  /** Redibuja como máximo una vez por cuadro (los deslizadores disparan muchos eventos). */
   function draw(cfg) {
     lastCfg = cfg;
     if (!frame) frame = requestAnimationFrame(paint);
@@ -79,24 +112,35 @@ export function createStage(root) {
 
   loadScenes().then(list => {
     scenes = list;
-    setView(view);
+    if (!list.length) {
+      root.querySelector('[data-view="photo"]').disabled = true;
+      if (view === 'photo') setView('studio');
+    }
+    if (lastCfg) draw(lastCfg);
   });
 
   return {
     draw,
-    get view() { return view; },
-    activeScene: () => set[active],
-    /** Imagen de la vista actual (ambiente o 3D) para la foto con IA o la descarga; null en la vista de plano. */
-    async reference(cfg) {
-      if (view === 'studio') return { scene: { id: 'estudio', name: 'Estudio 3D' }, canvas: await studio.snapshot() };
-      if (view === 'photo' && set[active]) return { scene: set[active], canvas: await sceneCanvas(set[active], cfg, await textureData(cfg.wood)) };
-      return null;
+    photoSample(cfg) {
+      const photo = matchingSample(cfg);
+      return view === 'photo' && photo && selectedScene(cfg)?.id === photo.room ? photo : null;
     },
-    /** Imágenes para la foto con IA: el ambiente vacío (o la maqueta 3D) y el alzado exacto de la puerta. */
+    get selectedRoom() { return preferredId && lastCfg ? selectedScene(lastCfg)?.id : null; },
+    async reference(cfg) {
+      if (view === 'studio') return { canvas: await studio.snapshot(cfg) };
+      const scene = selectedScene(cfg);
+      if (view !== 'photo' || !scene) return null;
+      const width = 1400;
+      const height = Math.round(width * (main.clientHeight / main.clientWidth || .75));
+      return { canvas: await sceneCanvas(scene, cfg, { width, height, focus: ZOOM[zoom] }) };
+    },
     async aiInputs(cfg) {
-      if (view === 'studio') return { scene: { id: 'estudio', name: 'Estudio 3D' }, image: await studio.snapshot(), door: await doorElevation(cfg) };
-      if (view === 'photo' && set[active]) return { scene: set[active], image: await scenePlate(set[active]), door: await doorElevation(cfg) };
-      return null;
+      const scene = view === 'studio' ? { id: 'estudio', name: 'Estudio 3D' } : selectedScene(cfg);
+      if (!scene || view === 'plan') return null;
+      const [image, door] = await Promise.all([
+        view === 'studio' ? studio.snapshot(cfg) : scenePlate(scene, cfg), doorElevation(cfg),
+      ]);
+      return { scene, image, door };
     },
   };
 }

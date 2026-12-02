@@ -67,7 +67,7 @@ export function renderDoor(cfg, opts = {}) {
     grainV = ` filter="url(#${uid}-gv)"`;
     grainH = ` filter="url(#${uid}-gh)"`;
   }
-  let box = model.track && !thumb && !photo ? { x: -W * 0.15 - 2, y: -16, w: W * 1.9 + 4, h: H + 18 } : { x: -2, y: -2, w: W + 4, h: H + 4 };
+  let box = model.track && !thumb && !photo ? { x: -W * 0.15 - 2, y: -16, w: W * 1.9 + 4, h: H + 18 } : { x: -fw - 2, y: -fw - 2, w: W + 2 * fw + 4, h: H + fw + 4 };
   let back = '';
   let dims = '';
   if (photo) box = { x: 0, y: 0, w: W, h: H };
@@ -85,6 +85,7 @@ export function renderDoor(cfg, opts = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(box.x)} ${f(box.y)} ${f(box.w)} ${f(box.h)}"${fit} role="img" aria-label="${label}">`
     + `<defs>${defs}</defs>${back}<g${grainV}>${V}</g>${afterV}<g${grainH}>${Hb}</g>${afterH}`
     + `${ctx.R ? `<g filter="url(#${uid}-rf)" style="mix-blend-mode:multiply">${ctx.R.join('')}</g>` : ''}`
+    + (tex ? rect(0, 0, W, H, `fill="url(#${uid}-sheen)"`) : '')
     + `${ctx.over.join('')}${ctx.braces.join('')}${ctx.hw.join('')}${dims}</svg>`;
 }
 
@@ -95,7 +96,8 @@ function useTexture(markup, uid, kind) {
 }
 
 const seedOf = id => [...id].reduce((s, c) => s + c.charCodeAt(0), 0) % 97;
-const bevelDef = uid => `<linearGradient id="${uid}-bv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".24"/></linearGradient>`;
+const bevelDef = uid => `<linearGradient id="${uid}-bv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".24"/></linearGradient>`
+  + `<linearGradient id="${uid}-sheen" x2="1" y2=".28"><stop stop-color="#fff1d4" stop-opacity=".14"/><stop offset=".35" stop-color="#fff8df" stop-opacity=".04"/><stop offset=".73" stop-color="#fff1d4" stop-opacity="0"/><stop offset="1" stop-color="#281d15" stop-opacity=".10"/></linearGradient>`;
 
 function rect(x, y, w, h, attrs) {
   return `<rect x="${f(x)}" y="${f(y)}" width="${f(Math.max(0, w))}" height="${f(Math.max(0, h))}" ${attrs}/>`;
@@ -204,11 +206,13 @@ function drawCell(ctx, c, mirror, isGlass) {
 /** Tablero rehundido: sombra arriba/izquierda, luz abajo/derecha. */
 function recess(ctx, c) {
   if (ctx.thumb) return ctx.over.push(rect(c.x, c.y, c.w, c.h, `fill="none" stroke="#000" stroke-opacity=".5" stroke-width="${f(0.35 * ctx.k)}"`));
+  ctx.over.push(rect(c.x + .65, c.y + .65, c.w - 1.3, c.h - 1.3, 'fill="none" stroke="#2f1c11" stroke-opacity=".19" stroke-width="1.3"'));
   ctx.over.push(`<path d="M${f(c.x)} ${f(c.y + c.h)}V${f(c.y)}H${f(c.x + c.w)}" fill="none" stroke="#000" stroke-opacity=".42" stroke-width=".8"/>`);
   return ctx.over.push(`<path d="M${f(c.x + c.w)} ${f(c.y)}V${f(c.y + c.h)}H${f(c.x)}" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width=".7"/>`);
 }
 
 function panel(ctx, c) {
+  if (ctx.tex) ctx.V.push(rect(c.x, c.y, c.w, c.h, wood(ctx)));
   recess(ctx, c);
   const profile = ctx.cfg.profile;
   R(ctx, rect(c.x, c.y, c.w, c.h, `fill="${RECESS}"`));
@@ -247,6 +251,7 @@ function panel(ctx, c) {
 function arch(ctx, c, isGlass) {
   const ah = Math.min(c.w * 0.3, c.h * 0.3);
   const d = archD(c.x, c.y, c.w, c.h, ah);
+  if (ctx.tex && !isGlass) ctx.V.push(`<path d="${d}" ${wood(ctx)}/>`);
   R(ctx, `<path d="${d}" fill="${RECESS}"/>`);
   if (ctx.cfg.profile !== 'plano' && !isGlass) {
     const j = 1.4;
@@ -262,6 +267,13 @@ function arch(ctx, c, isGlass) {
 }
 
 function boards(ctx, c, n, vertical) {
+  if (ctx.tex) {
+    const w = vertical ? c.w / n : c.w;
+    const h = vertical ? c.h : c.h / n;
+    for (let i = 0; i < n; i++) {
+      (vertical ? ctx.V : ctx.H).push(rect(c.x + (vertical ? i * w : 0), c.y + (vertical ? 0 : i * h), w, h, wood(ctx)));
+    }
+  }
   for (let i = 1; i < n; i++) {
     if (vertical) { const x = c.x + (c.w * i) / n; groove(ctx, x, c.y, x, c.y + c.h, 0.35, 0); }
     else { const y = c.y + (c.h * i) / n; groove(ctx, c.x, y, c.x + c.w, y, 0, 0.35); }
@@ -285,12 +297,24 @@ function grooves(ctx, c, n, vertical) {
 }
 
 /** Tablas diagonales a 35°. dir 1 = ascendente hacia la derecha. */
+function diagonalBoards(ctx, c, start, step, dy) {
+  if (!ctx.tex) return;
+  const bands = [];
+  let board = 0;
+  for (let y = start - step; y < c.y + c.h + Math.abs(dy) + step; y += step) {
+    const points = [c.x, y, c.x + c.w, y + dy, c.x + c.w, y + dy + step, c.x, y + step];
+    bands.push(`<polygon points="${points.map(f).join(' ')}" fill="url(#${ctx.uid}-${dy < 0 ? 'up' : 'down'}${board++ % 3})"/>`);
+  }
+  ctx.V.push(`<g clip-path="url(#${clip(ctx, c)})">${bands.join('')}</g>`);
+}
+
 function hatch(ctx, c, dirs) {
   const step = 6 / Math.cos((35 * Math.PI) / 180);
   const rise = TAN * c.w;
   const lines = [];
   for (const dir of dirs) {
     const start = dir > 0 ? c.y : c.y - rise;
+    if (dirs.length === 1) diagonalBoards(ctx, c, start + step / 2, step, -dir * rise);
     for (let y = start + step / 2; y < start + c.h + rise; y += step) {
       lines.push(`M${f(c.x)} ${f(y)}L${f(c.x + c.w)} ${f(y - dir * rise)}`);
     }
@@ -302,6 +326,8 @@ function herring(ctx, c) {
   const step = 6 / Math.cos((35 * Math.PI) / 180);
   const rise = TAN * (c.w / 2);
   const cx = c.x + c.w / 2;
+  diagonalBoards(ctx, { ...c, w: c.w / 2 }, c.y, step, -rise);
+  diagonalBoards(ctx, { ...c, x: cx, w: c.w / 2 }, c.y - rise, step, rise);
   const lines = [];
   for (let y = c.y - rise; y < c.y + c.h + step; y += step) {
     lines.push(`M${f(c.x)} ${f(y + rise)}L${f(cx)} ${f(y)}L${f(c.x + c.w)} ${f(y + rise)}`);

@@ -52,7 +52,7 @@ La vista «Ambientes» muestra la puerta configurada dentro de 3 fotos: entrada 
 - La madera usa texturas fotográficas (`dist/puertas/texturas/`) en lugar de color plano; los tintes se multiplican sobre la textura y las lacas la cubren.
 - Relieve: junto con la puerta se dibuja un mapa de alturas en grises (superficie, rebajes, ranuras, biseles, lamas) que un filtro de iluminación (`reliefDefs` en `render-parts.js`) convierte en luces y sombras. Así se leen tablas, tableros y molduras aun cuando la puerta se ve pequeña en la foto. La profundidad se ajusta con `surfaceScale`.
 
-La foto principal se acerca a la puerta (ocupa el 80 % del alto) y el botón «Ver ambiente completo» muestra la foto entera. La vista «3D con medidas» (`dist/puertas/door3d.js`) muestra la puerta flotando, girada para ver su espesor, con sombra y cotas de ancho, alto y espesor; se gira arrastrando.
+El catálogo muestra seis modelos por página. Los controles de acercamiento permiten pasar del ambiente al detalle de la hoja. El vano respeta la proporción de las medidas elegidas y el PNG conserva el encuadre del visor. El parámetro `amb` del enlace reproduce el ambiente seleccionado. La vista 3D permite girar la puerta y consultar las cotas de ancho, alto y espesor.
 
 Para agregar un ambiente: generar la foto con el vano en magenta puro (#FF00FF), guardarla como `tmp/escenas/<id>.png`, añadirla a `SCENES` en el script y ejecutarlo.
 
@@ -65,7 +65,7 @@ Este repositorio contiene dos servicios que se despliegan por separado en EasyPa
 | Landing (estática) | `/` | `Dockerfile` | 4173 | carpinteriavaldevez.online |
 | API (fotos con IA) | `/api` | `api/Dockerfile` | 8787 | api.carpinteriavaldevez.online |
 
-- **Foto realista con IA:** el botón «Ver foto realista» del configurador llama a la API (`dist/puertas/ai-photo.js`). La dirección sale de `<meta name="valdevez-api">` en `dist/puertas/index.html`; en local se usa `http://127.0.0.1:8787`. Si la API no responde o no tiene clave, el botón no aparece. Detalles, variables y pasos de EasyPanel: `api/README.md`.
+- El botón **Foto realista** abre una muestra preparada para la entrada de espiga V30 y la V46 de caoba con vidrio esmerilado cuando coinciden la configuración y el ambiente indicados en `dist/puertas/samples.js`. Para las demás combinaciones usa la API de fotos si está disponible. Su dirección se configura en `<meta name="valdevez-api">` y en desarrollo se usa `http://127.0.0.1:8787`. La configuración de EasyPanel está en `api/README.md`.
 - **Integración continua:** `.github/workflows/ci.yml` ejecuta `node verify.mjs`, las pruebas de la API y construye las dos imágenes Docker en cada push. El despliegue lo hace EasyPanel en cada push a `main`, un servicio por carpeta.
 - **Local:** `node serve.mjs` (landing) y, en otra terminal, `cd api && npm run dev` (API). `npm test` en la raíz prueba ambos.
 

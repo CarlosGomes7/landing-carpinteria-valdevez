@@ -15,13 +15,13 @@
   <meta property="og:url" content="https://carpinteriavaldevez.online/puertas/">
   <meta property="og:image" content="https://carpinteriavaldevez.online/assets/og-valdevez.png">
   <meta name="twitter:card" content="summary_large_image">
-  <!-- Dirección de la API de fotos con IA (servicio api/ en EasyPanel). Vacío = sin botón de foto realista. -->
+  <!-- Servicio de fotos personalizadas. Las muestras preparadas se sirven con la landing. -->
   <meta name="valdevez-api" content="https://api.carpinteriavaldevez.online">
   <link rel="icon" href="/assets/favicon.png" sizes="48x48" type="image/png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600&family=Libre+Caslon+Display&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600&family=Libre+Caslon+Display&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/puertas/configurator.css">
   <script type="module" src="/puertas/configurator.js"></script>
@@ -37,6 +37,12 @@
     <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
     <symbol id="reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4.6 15a8 8 0 1 0 1.9-8.4L4 10"/></symbol>
+    <symbol id="room" viewBox="0 0 24 24"><path d="m3 11 9-7 9 7M5 10v10h14V10M10 20v-7h4v7"/></symbol>
+    <symbol id="cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9"/></symbol>
+    <symbol id="ruler" viewBox="0 0 24 24"><path d="m3 16 13-13 5 5L8 21l-5-5Zm4-4 2 2m1-5 2 2m1-5 2 2"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
   </defs></svg>
 
   <header class="header">
@@ -45,62 +51,81 @@
       <span class="brand-copy"><span class="brand-name">VALDEVEZ</span><span class="brand-tag">CARPINTERÍA · DESDE 1989</span></span>
     </a>
     <nav class="desktop-nav" aria-label="Navegación"><a href="/#amedida">Trabajos</a><a href="/#maderas">Maderas</a><a href="/#contacto">Contacto</a></nav>
-    <a class="cfg-back" href="/"><svg class="icon"><use href="#back"/></svg><span>Volver al sitio</span></a>
+    <a class="cfg-back" href="/" aria-label="Volver al sitio"><svg class="icon" aria-hidden="true"><use href="#back"/></svg><span>Volver al sitio</span></a>
   </header>
 
   <main id="contenido" class="cfg">
     <section class="cfg-intro" aria-labelledby="cfg-title">
-      <p class="eyebrow">DISEÑA TU PUERTA</p>
-      <h1 id="cfg-title">Arma tu puerta,<br>pieza por pieza.</h1>
-      <p>Elige un modelo, ajusta el diseño, la madera, el acabado y los herrajes. La puerta cambia mientras eliges. Cuando te guste, envíanos el diseño y lo fabricamos a tu medida.</p>
+      <h1 id="cfg-title">Diseña tu puerta</h1>
+      <p>Elige un modelo, prueba maderas y acabados y mira cómo quedaría en tu espacio.</p>
     </section>
 
     <div class="cfg-layout">
       <aside class="cfg-viewer" aria-label="Vista previa de la puerta">
-        <figure class="cfg-stage" id="stage" data-view="photo">
+        <figure class="cfg-stage" id="stage" data-view="photo" tabindex="-1">
+          <div class="cfg-toolbar">
           <div class="cfg-view-toggle" role="group" aria-label="Tipo de vista">
-            <button type="button" data-view="photo" aria-pressed="true">Ambientes</button>
-            <button type="button" data-view="studio" aria-pressed="false"><span class="lbl-lg">3D con medidas</span><span class="lbl-sm">3D</span></button>
-            <button type="button" data-view="plan" aria-pressed="false">Plano</button>
+            <button type="button" data-view="photo" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#room"/></svg>Ambiente</button>
+            <button type="button" data-view="studio" aria-pressed="false" aria-label="3D con medidas"><svg class="icon" aria-hidden="true"><use href="#cube"/></svg>3D</button>
+            <button type="button" data-view="plan" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#ruler"/></svg>Plano</button>
+          </div>
+          <button type="button" class="cfg-ai-button" id="ai-photo" hidden><svg class="icon" aria-hidden="true"><use href="#sparkle"/></svg>Foto realista</button>
           </div>
           <div id="studio-view" class="cfg-studio"></div>
-          <button type="button" class="cfg-ai-button" id="ai-photo" hidden><svg class="icon" aria-hidden="true"><use href="#sparkle"/></svg><span class="lbl-lg">Ver foto realista</span><span class="lbl-sm">Foto IA</span></button>
           <div class="cfg-scene-wrap">
-            <div id="scene-main" class="cfg-scene-main" role="img" aria-label="Tu puerta en un ambiente real"></div>
-            <button type="button" class="cfg-scene-zoom" id="scene-zoom" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#expand"/></svg><span>Ver ambiente completo</span></button>
+            <div id="scene-main" class="cfg-scene-main" role="img" aria-label="Vista de tu puerta en un ambiente"></div>
+            <div class="cfg-zoom" role="group" aria-label="Acercamiento de la puerta">
+              <button type="button" id="zoom-out" aria-label="Alejar la vista" title="Alejar"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button>
+              <button type="button" id="zoom-in" aria-label="Acercar para ver detalles" title="Acercar para ver detalles"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
+            </div>
           </div>
           <div id="door-preview" class="cfg-preview" aria-live="polite"></div>
           <div id="scene-strip" class="cfg-scene-strip" role="group" aria-label="Elegir ambiente"></div>
-          <figcaption class="cfg-stage-bar">
-            <span class="cfg-stage-code" id="stage-code"></span>
+          <div class="cfg-stage-bar">
+            <span>Pared del plano</span>
             <span class="cfg-walls" id="wall-options" role="radiogroup" aria-label="Color de la pared en la vista previa"></span>
+          </div>
+          <figcaption class="cfg-caption">
+            <div><p class="cfg-summary-code" id="stage-code"></p><h2 id="design-name">Tu puerta</h2><p id="stage-material"></p></div>
+            <a class="button" id="send-whatsapp" href="https://wa.me/584140331941" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#whatsapp"/></svg>Cotizar por WhatsApp</a>
           </figcaption>
         </figure>
-        <div class="cfg-summary">
-          <p class="cfg-summary-code" id="design-code"></p>
-          <h2 id="design-name">Tu puerta</h2>
+        <details class="cfg-summary">
+          <summary>Ficha de tu diseño<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
+          <div class="cfg-summary-body">
           <p class="cfg-summary-desc" id="design-desc"></p>
           <dl class="cfg-spec" id="design-spec"></dl>
           <div class="cfg-actions">
-            <a class="button" id="send-whatsapp" href="https://wa.me/584140331941" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#whatsapp"/></svg>Cotizar este diseño</a>
             <button class="button button-line" type="button" id="copy-link"><svg class="icon"><use href="#link"/></svg>Copiar enlace</button>
             <button class="button button-line" type="button" id="download-image"><svg class="icon"><use href="#download"/></svg>Descargar imagen</button>
           </div>
-          <p class="cfg-status" id="cfg-status" role="status" aria-live="polite"></p>
-          <p class="cfg-note">Vista referencial: los ambientes son fotografías ilustrativas generadas con IA y la puerta se monta sobre ellas. Los colores de la madera son orientativos; especie, construcción, herrajes y precio final se confirman con el maestro carpintero.</p>
-        </div>
+          <p class="cfg-note">Los ambientes y las fotos del configurador son referencias visuales creadas con IA. El taller confirma la veta, el tono final y las medidas al cotizar.</p>
+          </div>
+        </details>
+        <p class="cfg-status" id="cfg-status" role="status"></p>
       </aside>
 
-      <form class="cfg-panel" id="cfg-form" novalidate>
-        <fieldset class="cfg-step">
-          <legend><span class="cfg-step-n">01</span>Modelo</legend>
-          <p class="cfg-help">Más de 60 diseños para interiores, entradas, oficinas y baños, o crea el tuyo desde cero.</p>
-          <div class="cfg-tabs" id="category-tabs" role="group" aria-label="Filtrar modelos por espacio"></div>
+      <form class="cfg-panel" id="cfg-form" novalidate tabindex="-1">
+        <div class="cfg-steps" role="tablist" aria-label="Personalizar la puerta">
+          <button type="button" role="tab" id="tab-modelo" aria-controls="paso-modelo" aria-selected="true">Modelo</button>
+          <button type="button" role="tab" id="tab-diseno" aria-controls="paso-diseno" aria-selected="false" tabindex="-1">Diseño</button>
+          <button type="button" role="tab" id="tab-madera" aria-controls="paso-madera" aria-selected="false" tabindex="-1">Madera</button>
+          <button type="button" role="tab" id="tab-herrajes" aria-controls="paso-herrajes" aria-selected="false" tabindex="-1">Herrajes</button>
+          <button type="button" role="tab" id="tab-medidas" aria-controls="paso-medidas" aria-selected="false" tabindex="-1">Medidas</button>
+        </div>
+        <div class="cfg-step" id="paso-modelo" role="tabpanel" aria-labelledby="tab-modelo">
+          <div class="cfg-model-head"><h2>Elige un modelo</h2><label class="cfg-filter"><select id="category-select" aria-label="Filtrar modelos por espacio"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></label></div>
           <div class="model-grid" id="model-grid" role="radiogroup" aria-label="Modelos de puerta"></div>
-        </fieldset>
+          <div class="cfg-pagination" aria-label="Páginas de modelos">
+            <button type="button" id="models-prev" aria-label="Página anterior de modelos"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+            <span id="model-count" role="status"></span>
+            <button type="button" id="models-next" aria-label="Página siguiente de modelos"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+          </div>
+        </div>
 
-        <fieldset class="cfg-step">
-          <legend><span class="cfg-step-n">02</span>Diseño</legend>
+        <div class="cfg-step" id="paso-diseno" role="tabpanel" aria-labelledby="tab-diseno" hidden>
+          <h2>Composición de la puerta</h2>
+          <p class="cfg-help" id="fixed-design" hidden>Este modelo tiene una composición fija. Puedes personalizar la madera, el acabado y los herrajes.</p>
           <div class="cfg-field" data-cap="libre">
             <span class="cfg-label">Composición</span>
             <div class="cfg-row">
@@ -121,24 +146,24 @@
             <div class="opt-group opt-group-sub" id="glass-scope-options" role="radiogroup" aria-label="Dónde va el vidrio"></div>
           </div>
           <div class="cfg-field" data-cap="stile"><span class="cfg-label">Bastidor</span><div class="opt-group" id="stile-options" role="radiogroup" aria-label="Ancho del bastidor"></div></div>
-        </fieldset>
+        </div>
 
-        <fieldset class="cfg-step">
-          <legend><span class="cfg-step-n">03</span>Madera y acabado</legend>
+        <div class="cfg-step" id="paso-madera" role="tabpanel" aria-labelledby="tab-madera" hidden>
+          <h2>Madera y acabado</h2>
           <div class="cfg-field"><span class="cfg-label">Madera</span><div class="swatch-grid" id="wood-options" role="radiogroup" aria-label="Especie de madera"></div><p class="cfg-help" id="wood-note"></p></div>
           <div class="cfg-field"><span class="cfg-label">Acabado</span><div class="swatch-grid swatch-grid-small" id="finish-options" role="radiogroup" aria-label="Acabado"></div></div>
-        </fieldset>
+        </div>
 
-        <fieldset class="cfg-step">
-          <legend><span class="cfg-step-n">04</span>Herrajes</legend>
+        <div class="cfg-step" id="paso-herrajes" role="tabpanel" aria-labelledby="tab-herrajes" hidden>
+          <h2>Elige los herrajes</h2>
           <div class="cfg-field"><span class="cfg-label">Tipo</span><div class="opt-group" id="handle-options" role="radiogroup" aria-label="Tipo de herraje"></div></div>
           <div class="cfg-field"><span class="cfg-label">Color</span><div class="swatch-grid swatch-grid-small" id="metal-options" role="radiogroup" aria-label="Color del herraje"></div></div>
           <div class="cfg-field" data-cap="side"><span class="cfg-label">Lado</span><div class="opt-group" id="side-options" role="radiogroup" aria-label="Lado de la manilla"></div></div>
           <label class="cfg-check"><input type="checkbox" name="peephole"><span>Agregar mirilla</span></label>
-        </fieldset>
+        </div>
 
-        <fieldset class="cfg-step">
-          <legend><span class="cfg-step-n">05</span>Medidas y pedido</legend>
+        <div class="cfg-step" id="paso-medidas" role="tabpanel" aria-labelledby="tab-medidas" hidden>
+          <h2>Medidas y pedido</h2>
           <div class="cfg-field">
             <label class="cfg-label" for="width-input">Ancho total (cm)</label>
             <div class="cfg-dim"><input class="cfg-range" type="range" name="width" data-pair="width-input" aria-label="Ancho total"><input type="number" id="width-input" name="width" step="1" inputmode="numeric"></div>
@@ -153,10 +178,18 @@
             <label class="cfg-number cfg-select">Ubicación<select name="loc" id="loc-select"></select></label>
           </div>
           <button class="cfg-reset" type="button" id="reset-design"><svg class="icon"><use href="#reset"/></svg>Empezar de nuevo con este modelo</button>
-        </fieldset>
+        </div>
         <noscript><p class="cfg-help">El configurador necesita JavaScript. También puedes escribirnos por WhatsApp al +58 414 033 1941.</p></noscript>
       </form>
     </div>
+    <section class="cfg-work" aria-labelledby="cfg-work-title">
+      <div><h2 id="cfg-work-title">Puertas de nuestro taller</h2><p>Elige un trabajo de Valdevez como referencia para abrir un modelo similar.</p></div>
+      <div class="cfg-work-grid">
+        <a href="?m=V08#stage"><img src="/assets/WhatsApp-Image-2026-09-15-at-07.05.04.webp" alt="Puerta de tablones horizontales durante su instalación" width="959" height="1280" loading="lazy"><span>Tablones horizontales<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></span></a>
+        <a href="?m=V56&amp;g=esmerilado&amp;gs=all#stage"><img src="/assets/IMG00074-20130227-1131.webp" alt="Puerta plegable de cuatro hojas con vidrio esmerilado instalada por el taller" width="1280" height="960" loading="lazy"><span>Plegable con vidrio<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></span></a>
+        <a href="?m=V59#stage"><img src="/assets/IMG_20140414_113932.webp" alt="Hoja de madera maciza junto al carpintero en el taller" width="960" height="1280" loading="lazy"><span>Madera maciza lisa<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></span></a>
+      </div>
+    </section>
   </main>
 
   <dialog class="ai-dialog" id="ai-dialog" aria-labelledby="ai-dialog-title">
@@ -166,12 +199,15 @@
     </div>
     <div class="ai-dialog-view" data-ai-view></div>
     <p class="ai-dialog-note" data-ai-note></p>
-    <a class="button" data-ai-download hidden><svg class="icon"><use href="#download"/></svg>Descargar foto</a>
+    <div class="cfg-actions" data-ai-actions hidden>
+      <a class="button" data-ai-quote target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#whatsapp"/></svg>Cotizar esta puerta</a>
+      <a class="button button-line" data-ai-download><svg class="icon" aria-hidden="true"><use href="#download"/></svg>Descargar foto</a>
+    </div>
   </dialog>
 
   <div class="cfg-mobilebar">
-    <a class="button" id="send-whatsapp-mobile" href="https://wa.me/584140331941" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#whatsapp"/></svg>Cotizar diseño</a>
-    <button class="button button-line" type="button" id="copy-link-mobile" aria-label="Copiar enlace del diseño"><svg class="icon"><use href="#link"/></svg></button>
+    <button class="button button-line" type="button" id="jump-design">Personalizar</button>
+    <a class="button" id="send-whatsapp-mobile" href="https://wa.me/584140331941" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#whatsapp"/></svg>Cotizar por WhatsApp</a>
   </div>
 
   <footer><a class="footer-brand" href="/">Carpintería Valdevez C.A.</a><a href="https://www.instagram.com/carpinteriavaldevez/" target="_blank" rel="noopener noreferrer">@carpinteriavaldevez</a><span>Caracas, Venezuela</span><a href="tel:+584140331941">+58 414 033 1941</a></footer>
