@@ -1,6 +1,5 @@
-// "Foto realista con IA": envía la composición actual (puerta en el ambiente) al backend,
+// "Foto realista con IA": envía la vista actual (puerta en el ambiente o en 3D) al backend,
 // que la mejora con un modelo de imagen respetando el diseño. Solo aparece si el backend tiene IA activa.
-import { sceneCanvas, textureData } from './scenes.js';
 
 /**
  * Dirección de la API (servicio aparte, ver api/). En producción sale de <meta name="valdevez-api">;
@@ -11,7 +10,7 @@ export function apiBase(loc = location, doc = document) {
   return (doc.querySelector('meta[name="valdevez-api"]')?.content || '').replace(/\/+$/, '');
 }
 
-export async function initAiPhoto({ button, dialog, getCfg, getScene, serialize, filename }) {
+export async function initAiPhoto({ button, dialog, getCfg, getInputs, serialize, filename }) {
   const API = apiBase();
   if (!API) return;
   try {
@@ -29,23 +28,26 @@ export async function initAiPhoto({ button, dialog, getCfg, getScene, serialize,
 
   let busy = false;
   button.addEventListener('click', async () => {
-    const scene = getScene();
-    if (busy || !scene) return;
+    if (busy) return;
     busy = true;
     button.disabled = true;
     const cfg = getCfg();
+    let scene = null;
     dialog.dataset.state = 'loading';
-    view.innerHTML = '<div class="ai-loading" role="status"><span class="ai-spinner" aria-hidden="true"></span><strong>Creando tu foto realista…</strong><span>Puede tardar entre 10 y 30 segundos.</span></div>';
+    view.innerHTML = '<div class="ai-loading" role="status"><span class="ai-spinner" aria-hidden="true"></span><strong>Creando tu foto realista…</strong><span>Estamos construyendo y fotografiando tu puerta. Puede tardar hasta un minuto.</span></div>';
     note.textContent = '';
     download.hidden = true;
     dialog.showModal();
     try {
-      const canvas = await sceneCanvas(scene, cfg, await textureData(cfg.wood));
-      const image = canvas.toDataURL('image/jpeg', 0.86);
+      const inputs = await getInputs(cfg);
+      if (!inputs) throw new Error('Elige la vista «Ambientes» o «3D con medidas» para crear la foto.');
+      scene = inputs.scene;
+      const image = inputs.image.toDataURL('image/jpeg', 0.86);
+      const door = inputs.door.toDataURL('image/jpeg', 0.9);
       const res = await fetch(`${API}/api/ai/foto`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product: 'puertas', config: serialize(cfg), scene: scene.id, image }),
+        body: JSON.stringify({ product: 'puertas', config: serialize(cfg), scene: scene.id, image, door }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.image) throw new Error(data.error || 'No pudimos crear la foto ahora.');

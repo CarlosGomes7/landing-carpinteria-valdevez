@@ -97,40 +97,98 @@ function describeHardware(cfg) {
   return items.join('; ');
 }
 
-export function buildDoorPrompt(cfg, sceneId) {
+/** Versión del prompt: forma parte de la clave de caché, así un cambio de prompt no reutiliza fotos viejas. */
+export const PROMPT_VERSION = 'v5';
+const thicknessOf = cfg => (getModel(cfg.model).cat === 'entrada' ? 5.5 : 4.5);
+const cm = n => `${String(n).replace('.', ',')} cm`;
+
+/** Instrucciones de material, relieve y herrajes comunes a todos los encuadres. */
+function doorBrief(cfg) {
   const model = getModel(cfg.model);
   const leavesText = cfg.leaves === 1 ? 'a single-leaf door' : cfg.leaves === 2 ? 'a double door with two identical leaves' : 'a four-leaf folding door';
   const construction = model.flush ? 'solid wood flush construction with no visible frame' : `solid wood frame-and-panel construction with ${STILES[cfg.stile].cm} cm stiles and rails`;
-  const design = [leavesText, construction, ...describeLayout(cfg)].join('; ');
+  return {
+    design: [leavesText, construction, ...describeLayout(cfg)].join('; '),
+    material: `${WOOD_EN[cfg.wood]}, ${FINISH_EN[cfg.finish]}`,
+    hardware: describeHardware(cfg),
+  };
+}
+
+/**
+ * Imágenes que recibe el modelo:
+ *   1ª: el ambiente con el vano VACÍO (o, en estudio, una maqueta 3D que solo define ángulo y cotas)
+ *   2ª: el alzado frontal exacto de la puerta (plano de diseño, no foto)
+ * Así el modelo tiene que construir y fotografiar la puerta, en lugar de retocar un render.
+ */
+const DESIGN_SHEET = (brief) => [
+  `- The SECOND image is the carpenter's design drawing of the door, seen straight from the front. It is NOT a photo: it only defines the design. The real door must follow it exactly: ${brief.design}.`,
+  '- Copy from it the exact number and position of every panel, plank, groove, glass pane and piece of hardware, and its proportions. Do not add, remove, merge, simplify or rearrange anything.',
+  '- Every flat panel is one single smooth piece of wood: never add seams, joints, planks or lines that are not drawn in it.',
+];
+
+const RELIEF = [
+  '- Build it as a REAL, physical, handcrafted solid wood door and photograph it. Never paste or reuse the flat drawing: every surface must be re-created as real material under real light.',
+  '- Depth must be obvious at first glance: recessed panels sit about 2 cm deep, with crisp dark shadow lines along their upper and side inner edges and bright highlights on the opposite edges; raised panels show clearly lit bevels; every V-groove between planks is a real channel with a dark shadow line and a fine highlight; mouldings catch light on their curves; glass shows real reflections and translucency.',
+  '- Wood: authentic grain that follows each piece (vertical on stiles and vertical planks, horizontal on rails and horizontal planks), visible pores, natural tone variation between boards, crisp machined arrises, flawless joinery and a satin sheen catching the light.',
+];
+
+export function buildDoorPrompt(cfg, sceneId) {
+  const brief = doorBrief(cfg);
+  if (sceneId === 'estudio') {
+    const T = thicknessOf(cfg);
+    return [
+      'You are a world-class product photographer for a luxury furniture and architecture catalogue. Create a stunning, ultra-photorealistic hero product photograph of a handcrafted solid wood door.',
+      '',
+      'YOU RECEIVE TWO IMAGES:',
+      '- The FIRST image is a rough computer mock-up. Use it ONLY for the three-quarter viewing angle, the position and size of the door in the frame, and the placement of the dimension lines. Do not copy its flat computer-generated look.',
+      ...DESIGN_SHEET(brief),
+      '',
+      'THE SHOT:',
+      '- The door floats in mid-air a few centimetres above the floor of a seamless warm light-grey studio cyclorama, turned at the same three-quarter angle as the mock-up so that its solid edge and thickness are clearly visible, with a soft, diffuse contact shadow on the floor beneath it.',
+      `- Material: ${brief.material}.`,
+      ...RELIEF,
+      '- Show the solid wood edge: the thickness face with fine end grain and a subtle rim light along it.',
+      `- Hardware: ${brief.hardware}, with realistic metallic reflections.`,
+      `- Dimension lines exactly where the mock-up has them, with exactly these labels: "${cm(cfg.width)}" (width), "${cm(cfg.height)}" (height) and "${cm(T)}" (thickness). Thin, elegant dark-grey architectural lines with small end ticks and clean sans-serif labels on small light tags. No other text, no logos, no watermarks, no people.`,
+      '- Lighting: a large softbox key light from the upper left raking across the face to sculpt every panel, bevel and groove with crisp highlights and deep, soft shadows; gentle fill from the right; a soft gradient on the backdrop.',
+      '- Feel: premium, warm and irresistible, the kind of image that makes someone say "this is exactly the door I want". Tack-sharp focus, 85mm lens, high dynamic range, magazine-quality colour grading.',
+      '',
+      'Return one single landscape photograph with the same framing as the mock-up.',
+    ].join('\n');
+  }
   const mood = SCENE_MOOD[sceneId] || 'a beautiful, well-lit interior';
   return [
-    'You are a world-class architectural photographer and high-end retoucher. Transform the reference image into a breathtaking, ultra-photorealistic photograph worthy of the cover of Architectural Digest, featuring a handcrafted solid wood door made by a master carpenter.',
+    'Create an authentic, ultra-realistic photograph of a finished door installation, the kind of photo a master carpenter takes of his best work for his portfolio. It must look like a real photo taken with a good full-frame camera, never like a 3D render, CGI or an illustration.',
     '',
-    'ABSOLUTE RULES (never break them):',
-    '1. Keep exactly the same camera angle, framing, room, furniture, decoration and the exact position and size of the door in the frame.',
-    `2. The door design must remain EXACTLY as in the reference: ${design}. Do not add, remove, merge or rearrange any panel, plank, groove, glass pane or piece of hardware. Count them in the reference and keep the same count.`,
-    `3. Door size ${cfg.width} x ${cfg.height} cm. No people, no text, no logos, no watermarks, no borders.`,
+    'YOU RECEIVE TWO IMAGES:',
+    '- The FIRST image is a close, portrait framing of a real room with an EMPTY doorway: the dark rectangle inside the door casing. Keep this framing, the casing, the walls, the floor and the light of the room.',
+    ...DESIGN_SHEET(brief),
     '',
-    'MAKE THE DOOR THE HERO OF THE IMAGE:',
-    `- Material: ${WOOD_EN[cfg.wood]}, ${FINISH_EN[cfg.finish]}. Show authentic wood grain, open pores and natural colour variation between planks, with a subtle sheen catching the light.`,
-    '- Craftsmanship: crisp, precisely machined edges, perfect joinery, real depth and soft shadows inside every groove, bevel and recessed panel, gentle contact shadows where the door meets the frame and the floor.',
-    `- Hardware: ${describeHardware(cfg)}, with realistic metallic reflections.`,
-    `- Setting and light: ${mood}. Soft natural light rakes across the door from the side to reveal its texture and relief; warm, inviting highlights; clean, deep shadows; balanced exposure; true-to-life colours.`,
-    '- Overall feel: premium, warm and aspirational, so that anyone who sees it immediately thinks "this is the door I want for my home". Tack-sharp focus on the door, 35mm lens, high dynamic range, very subtle natural depth of field in the background, magazine-quality colour grading.',
+    'WHAT TO DO:',
+    `- Install the door into the empty doorway: closed, hung inside the existing casing and filling the whole opening edge to edge, from the head of the casing down to the floor (real size ${cfg.width} x ${cfg.height} cm). Nothing dark may remain visible around it.`,
+    '- The door is the subject: it fills most of the frame, seen straight on at chest height with natural lens perspective, with only a little wall, casing and floor around it.',
+    `- Material: ${brief.material}.`,
+    ...RELIEF,
+    '- Real-photo details: soft natural daylight from a window to one side, gentle light falloff across the door, true-to-life wood colour, soft reflections on the satin finish, a crisp painted casing and baseboard, a soft contact shadow where the door meets the casing and the floor, and a natural reflection if the floor is shiny.',
+    `- Hardware: ${brief.hardware}, real metal with natural reflections.`,
+    `- Room mood: ${mood}.`,
+    '- The result must feel warm, high-end and real, so that anyone who sees it thinks "I want exactly this door in my home". Sharp focus on the door, balanced exposure, no heavy filters. No people, no text, no logos, no watermarks.',
     '',
-    'Return one single photograph with the same 4:3 landscape aspect ratio as the reference.',
+    'Return one single portrait (3:4) photograph with the same framing as the first image.',
   ].join('\n');
 }
 
 export const puertas = {
   id: 'puertas',
-  scenes: ['entrada', 'dormitorio', 'oficina', 'casa-doble', 'salon-doble', 'reuniones-doble'],
+  scenes: ['estudio', 'entrada', 'dormitorio', 'oficina', 'casa-doble', 'salon-doble', 'reuniones-doble'],
   /** Convierte la consulta compartible (?m=V14&w=caoba…) en una configuración validada. */
   parse(query) {
     return parseConfig(String(query || '')).cfg;
   },
   cacheKey(cfg, sceneId) {
-    return `puertas|${sceneId}|${serializeConfig(cfg)}`;
+    return `puertas|${PROMPT_VERSION}|${sceneId}|${serializeConfig(cfg)}`;
   },
   prompt: buildDoorPrompt,
+  /** Proporción de la foto: vertical en los ambientes (la puerta protagonista) y horizontal en el estudio 3D. */
+  aspect: sceneId => (sceneId === 'estudio' ? '4:3' : '3:4'),
 };

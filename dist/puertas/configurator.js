@@ -10,7 +10,7 @@ import {
 import { renderDoor } from './render.js';
 import { floorColor } from './render-parts.js';
 import { createStage } from './stage.js';
-import { sceneCanvas, textureData, TEXTURES } from './scenes.js';
+import { textureData, TEXTURES } from './scenes.js';
 import { initAiPhoto } from './ai-photo.js';
 
 const PHONE = '584140331941';
@@ -212,9 +212,8 @@ async function planImage(textureHref) {
 
 async function downloadImage() {
   try {
-    const texture = await textureData(cfg.wood);
-    const scene = stage.view === 'photo' ? stage.activeScene() : null;
-    const art = scene ? await sceneCanvas(scene, cfg, texture) : await planImage(texture);
+    const ref = await stage.reference(cfg);
+    const art = ref ? ref.canvas : await planImage(await textureData(cfg.wood));
     const w = art.width;
     const h = art.height;
     const band = 170;
@@ -284,7 +283,7 @@ initAiPhoto({
   button: $('#ai-photo'),
   dialog: $('#ai-dialog'),
   getCfg: () => ({ ...cfg }),
-  getScene: () => stage.activeScene(),
+  getInputs: c => stage.aiInputs(c),
   serialize: serializeConfig,
   filename: c => `valdevez-${designCode(c)}`,
 });

@@ -8,9 +8,14 @@ Servicio Node.js (sin dependencias de npm) que crea fotos realistas con IA para 
 |---|---|---|
 | GET | `/health` | `{ ok: true }`: comprobación de salud para EasyPanel |
 | GET | `/api/ai/status` | `{ enabled }`: la landing muestra «Ver foto realista» solo si es `true` |
-| POST | `/api/ai/foto` | `{ image, cached }` a partir de `{ product, config, scene, image }` |
+| POST | `/api/ai/foto` | `{ image, cached }` a partir de `{ product, config, scene, image, door }` |
 
-`config` es la misma consulta que comparte el configurador (por ejemplo `m=V09&w=caoba`), `scene` el ambiente e `image` la composición en JPEG 4:3 que arma el navegador. La API valida todo, arma el prompt en el servidor (`src/products/puertas.mjs`) y llama a OpenRouter (`src/ai/openrouter.mjs`). El visitante no puede escribir ni modificar el prompt.
+`config` es la misma consulta que comparte el configurador (por ejemplo `m=V09&w=caoba`) y `scene` el ambiente o `estudio`. El navegador envía dos JPEG:
+
+- `image`: el ambiente con el vano vacío, recortado en vertical 3:4 alrededor de la puerta (o, en `estudio`, la maqueta 3D en 4:3 con las cotas).
+- `door`: el alzado frontal exacto de la puerta, como plano de diseño.
+
+Así el modelo tiene que construir y fotografiar la puerta dentro del vano, en lugar de retocar un render, que era lo que dejaba la foto con aspecto de dibujo. La API valida todo, arma el prompt en el servidor (`src/products/puertas.mjs`, con estilo de foto real de portafolio) y llama a OpenRouter (`src/ai/openrouter.mjs`, modelo por defecto `google/gemini-3-pro-image`). El visitante no puede escribir ni modificar el prompt.
 
 ## Seguridad y gasto
 

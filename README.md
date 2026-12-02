@@ -52,6 +52,8 @@ La vista «Ambientes» muestra la puerta configurada dentro de 3 fotos: entrada 
 - La madera usa texturas fotográficas (`dist/puertas/texturas/`) en lugar de color plano; los tintes se multiplican sobre la textura y las lacas la cubren.
 - Relieve: junto con la puerta se dibuja un mapa de alturas en grises (superficie, rebajes, ranuras, biseles, lamas) que un filtro de iluminación (`reliefDefs` en `render-parts.js`) convierte en luces y sombras. Así se leen tablas, tableros y molduras aun cuando la puerta se ve pequeña en la foto. La profundidad se ajusta con `surfaceScale`.
 
+La foto principal se acerca a la puerta (ocupa el 80 % del alto) y el botón «Ver ambiente completo» muestra la foto entera. La vista «3D con medidas» (`dist/puertas/door3d.js`) muestra la puerta flotando, girada para ver su espesor, con sombra y cotas de ancho, alto y espesor; se gira arrastrando.
+
 Para agregar un ambiente: generar la foto con el vano en magenta puro (#FF00FF), guardarla como `tmp/escenas/<id>.png`, añadirla a `SCENES` en el script y ejecutarlo.
 
 ## Repositorio: landing + API

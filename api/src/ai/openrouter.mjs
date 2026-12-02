@@ -5,10 +5,10 @@ const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 export class ProviderError extends Error {}
 
 /**
- * Pide una imagen al modelo a partir de un prompt y una imagen de referencia.
+ * Pide una imagen al modelo a partir de un prompt y una o más imágenes de referencia (en orden).
  * @returns {Promise<{ image: string, model: string }>} image = data URL
  */
-export async function generateImage({ apiKey, model, prompt, referenceImage, aspectRatio = '4:3', siteUrl, fetchImpl = fetch, timeoutMs = 90_000 }) {
+export async function generateImage({ apiKey, model, prompt, images = [], aspectRatio = '4:3', imageSize, siteUrl, fetchImpl = fetch, timeoutMs = 150_000 }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -24,12 +24,12 @@ export async function generateImage({ apiKey, model, prompt, referenceImage, asp
       body: JSON.stringify({
         model,
         modalities: ['image', 'text'],
-        image_config: { aspect_ratio: aspectRatio },
+        image_config: { aspect_ratio: aspectRatio, ...(imageSize ? { image_size: imageSize } : {}) },
         messages: [{
           role: 'user',
           content: [
             { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: referenceImage } },
+            ...images.map(url => ({ type: 'image_url', image_url: { url } })),
           ],
         }],
       }),

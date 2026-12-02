@@ -60,11 +60,41 @@ function lightStyle(scene) {
     + `linear-gradient(rgba(255,176,96,${warm}),rgba(255,176,96,${warm}))`;
 }
 
-/** Crea la vista de una escena dentro de `host` y devuelve una función para redibujar la puerta. */
-export function mountScene(host, scene, { compact = false } = {}) {
+/**
+ * Encuadre de la foto dentro de una ventana de tamaño (vw, vh): la foto la cubre siempre y, con `focus`,
+ * se acerca hasta que la puerta ocupe esa fracción del alto, centrada (un poco más arriba, para ver el piso).
+ */
+export function frameScene(scene, vw, vh, focus) {
+  const a = scene.width / scene.height;
+  let cw = vw / vh > a ? vw : vh * a;
+  let ch = cw / a;
+  const xs = scene.quad.map(p => p[0]);
+  const ys = scene.quad.map(p => p[1]);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  if (focus) {
+    const zoom = Math.min(2.4, Math.max(1, (focus * vh) / ((bottom - top) * ch)));
+    cw *= zoom;
+    ch *= zoom;
+  }
+  const cx = ((Math.min(...xs) + Math.max(...xs)) / 2) * cw;
+  const cy = ((top + bottom) / 2) * ch;
+  const left = Math.min(0, Math.max(vw - cw, vw / 2 - cx));
+  const topPx = Math.min(0, Math.max(vh - ch, vh * 0.47 - cy));
+  return { cw, ch, left, top: topPx };
+}
+
+/**
+ * Crea la vista de una escena dentro de `host` y devuelve una función para redibujar la puerta.
+ * `focus` (0–1): fracción del alto que ocupa la puerta; 0 = foto completa. La función devuelta
+ * tiene `setFocus(boolean)` para alternar entre acercado y ambiente completo.
+ */
+export function mountScene(host, scene, { compact = false, focus = 0 } = {}) {
   host.innerHTML = '';
   host.classList.add('scene');
-  host.style.aspectRatio = `${scene.width} / ${scene.height}`;
+  if (compact) host.style.aspectRatio = `${scene.width} / ${scene.height}`;
+  const canvas = Object.assign(document.createElement('div'), { className: 'scene-canvas' });
+  let focused = focus > 0;
   const img = new Image();
   img.decoding = 'async';
   img.alt = '';
@@ -77,12 +107,15 @@ export function mountScene(host, scene, { compact = false } = {}) {
   const light = layer('scene-light');
   light.style.cssText = lightStyle(scene);
   reflection.style.opacity = String(scene.reflection);
-  host.append(img, reflection, door, light);
+  canvas.append(img, reflection, door, light);
+  host.append(canvas);
 
   const place = () => {
-    const w = host.clientWidth;
-    const h = host.clientHeight;
-    if (!w || !h) return;
+    const vw = host.clientWidth;
+    const vh = host.clientHeight;
+    if (!vw || !vh) return;
+    const { cw: w, ch: h, left, top } = frameScene(scene, vw, vh, focused ? focus : 0);
+    canvas.style.cssText = `width:${w}px;height:${h}px;transform:translate(${left}px,${top}px)`;
     const q = scene.quad.map(([x, y]) => [x * w, y * h]);
     const t = quadTransform(q);
     door.style.transform = t;
@@ -94,11 +127,13 @@ export function mountScene(host, scene, { compact = false } = {}) {
   place();
 
   let n = 0;
-  return cfg => {
+  const draw = cfg => {
     const svg = renderDoor(cfg, { photo: true, textureBase: TEXTURES, uid: `s${scene.id.replace(/\W/g, '')}${compact ? 'c' : 'm'}${n++ % 2}` });
     door.innerHTML = svg;
     reflection.innerHTML = svg;
   };
+  draw.setFocus = on => { focused = on && focus > 0; place(); };
+  return draw;
 }
 
 /** La textura como data URL: un SVG dibujado en canvas no puede cargar imágenes externas. */
@@ -162,5 +197,56 @@ export async function sceneCanvas(scene, cfg, textureHref) {
   grad.addColorStop(1, `rgba(20,12,6,${dark(scene.light.bottom)})`);
   g.fillStyle = grad;
   g.fillRect(x0, y0, dw, dh);
+  return canvas;
+}
+
+const loadImg = src => new Promise((resolve, reject) => {
+  const im = new Image();
+  im.onload = () => resolve(im);
+  im.onerror = reject;
+  im.src = src;
+});
+
+/**
+ * El ambiente sin puerta (vano vacío), recortado en vertical 3:4 alrededor del vano para que la puerta
+ * sea la protagonista (ocupa `focus` del alto, como en una foto de portafolio). La IA instala la puerta ahí.
+ */
+export async function scenePlate(scene, { focus = 0.8, out = [960, 1280] } = {}) {
+  const photo = await loadImg(`${BASE}${scene.id}.webp`);
+  const [ow, oh] = out;
+  const ratio = ow / oh;
+  const W = scene.width;
+  const H = scene.height;
+  const xs = scene.quad.map(p => p[0] * W);
+  const ys = scene.quad.map(p => p[1] * H);
+  const doorW = Math.max(...xs) - Math.min(...xs);
+  const doorH = Math.max(...ys) - Math.min(...ys);
+  let ch = Math.min(H, doorH / focus);
+  let cw = ch * ratio;
+  if (cw < doorW * 1.15) { cw = Math.min(W, doorW * 1.15); ch = Math.min(H, cw / ratio); cw = ch * ratio; }
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const sx = Math.max(0, Math.min(W - cw, cx - cw / 2));
+  const sy = Math.max(0, Math.min(H - ch, cy - ch * 0.47));
+  const canvas = Object.assign(document.createElement('canvas'), { width: ow, height: oh });
+  const g = canvas.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(photo, sx, sy, cw, ch, 0, 0, ow, oh);
+  return canvas;
+}
+
+/** Alzado frontal de la puerta (plano de diseño con textura y relieve) sobre fondo neutro. */
+export async function doorElevation(cfg, height = 1100) {
+  const texture = await textureData(cfg.wood);
+  const pad = Math.round(height * 0.06);
+  const h = height - pad * 2;
+  const w = Math.round((cfg.width / cfg.height) * h);
+  const svg = renderDoor(cfg, { photo: true, textureHref: texture, uid: 'elev' }).replace('<svg ', `<svg width="${w}" height="${h}" `);
+  const door = await loadImg(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  const canvas = Object.assign(document.createElement('canvas'), { width: w + pad * 2, height });
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#eeeae3';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(door, pad, pad, w, h);
   return canvas;
 }

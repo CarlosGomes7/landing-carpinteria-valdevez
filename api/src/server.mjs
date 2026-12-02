@@ -8,7 +8,7 @@ if (!process.env.ALLOWED_ORIGINS && process.env.NODE_ENV !== 'production') {
 }
 const handle = createApi();
 const server = http.createServer((req, res) => { handle(req, res); });
-server.requestTimeout = 120_000;
+server.requestTimeout = 180_000;
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || '0.0.0.0';
 server.listen(port, host, () => {

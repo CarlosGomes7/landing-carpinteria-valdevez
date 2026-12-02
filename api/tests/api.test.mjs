@@ -44,7 +44,7 @@ async function startApi(env, fetchImpl) {
   };
 }
 
-const valid = { product: 'puertas', config: 'm=V09&w=caoba', scene: 'oficina', image: fakeJpeg(1280, 960) };
+const valid = { product: 'puertas', config: 'm=V09&w=caoba', scene: 'oficina', image: fakeJpeg(960, 1280), door: fakeJpeg(560, 1300) };
 const KEY = { OPENROUTER_API_KEY: 'clave-de-prueba' };
 
 test('jpegSize lee las dimensiones de la cabecera', () => {
@@ -80,10 +80,13 @@ test('genera la foto con el prompt del diseño y la guarda en caché', async () 
   assert.equal(body.model, 'modelo/prueba');
   assert.deepEqual(body.modalities, ['image', 'text']);
   assert.equal(headers.Authorization, 'Bearer clave-de-prueba');
-  const [text, image] = body.messages[0].content;
+  const [text, room, door] = body.messages[0].content;
   assert.match(text.text, /exactly 10 horizontal planks/);
   assert.match(text.text, /mahogany/);
-  assert.equal(image.image_url.url, valid.image);
+  assert.match(text.text, /EMPTY doorway/);
+  assert.equal(room.image_url.url, valid.image, 'primero el ambiente vacío');
+  assert.equal(door.image_url.url, valid.door, 'después el alzado de la puerta');
+  assert.equal(body.image_config.aspect_ratio, '3:4', 'foto vertical en los ambientes');
   const second = await (await app.post(valid)).json();
   assert.equal(second.cached, true);
   assert.equal(mock.calls.length, 1, 'el mismo diseño no se vuelve a pagar');
@@ -98,7 +101,12 @@ test('rechaza entradas inválidas antes de gastar', async () => {
     { ...valid, scene: '../../etc' },
     { ...valid, image: 'data:image/png;base64,AAAA' },
     { ...valid, image: fakeJpeg(1000, 1000) },
-    { ...valid, image: fakeJpeg(320, 240) },
+    { ...valid, image: fakeJpeg(1280, 960) },
+    { ...valid, image: fakeJpeg(480, 640) },
+    { ...valid, door: undefined },
+    { ...valid, door: 'data:image/png;base64,AAAA' },
+    { ...valid, door: fakeJpeg(1400, 280) },
+    { ...valid, door: fakeJpeg(3000, 1000) },
   ];
   for (const body of cases) assert.equal((await app.post(body)).status, 400, JSON.stringify(body).slice(0, 80));
   assert.equal((await fetch(`${app.base}/api/ai/foto`, { method: 'POST', body: 'x' })).status, 415);
@@ -141,6 +149,27 @@ test('el prompt describe con exactitud cada tipo de diseño', () => {
   assert.match(p('m=V09&n=12'), /exactly 12 horizontal planks/);
   assert.match(p('m=V01&hc=acero&s=i'), /brushed stainless steel lever handle on a round rose on the left edge/);
   assert.doesNotMatch(p('m=V01'), /undefined|NaN/);
+  assert.match(p('m=V01'), /recessed panels sit about 2 cm deep/);
+});
+
+test('el prompt de estudio pide la puerta flotando con sus medidas exactas', () => {
+  const text = buildDoorPrompt(puertas.parse('m=V36&w=caoba'), 'estudio');
+  assert.match(text, /floats in mid-air/);
+  assert.match(text, /"100 cm" \(width\), "220 cm" \(height\) and "5,5 cm" \(thickness\)/);
+  assert.match(text, /6 panels arranged in 3 rows of 2/);
+  assert.ok(puertas.scenes.includes('estudio'));
+});
+
+test('cambiar de modelo de IA no reutiliza fotos de la caché', async () => {
+  const mock = mockOpenRouter();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'valdevez-cache-'));
+  const a = await startApi({ ...KEY, AI_CACHE_DIR: dir, OPENROUTER_IMAGE_MODEL: 'modelo/a' }, mock.fetchImpl);
+  await a.post(valid);
+  await a.close();
+  const b = await startApi({ ...KEY, AI_CACHE_DIR: dir, OPENROUTER_IMAGE_MODEL: 'modelo/b' }, mock.fetchImpl);
+  assert.equal((await (await b.post(valid)).json()).cached, false);
+  assert.equal(mock.calls.length, 2);
+  await b.close();
 });
 
 const SITE = 'https://carpinteriavaldevez.online';
@@ -180,4 +209,15 @@ test('la copia del catálogo en la API coincide con la de la landing', { skip: !
     const api = fs.readFileSync(new URL(`../src/shared/puertas/${file}`, import.meta.url), 'utf8');
     assert.equal(api, landing, `${file} desactualizado: ejecuta "npm run sync:catalog" en api/`);
   }
+});
+
+test('el estudio 3D usa una maqueta horizontal 4:3', async () => {
+  const mock = mockOpenRouter();
+  const app = await startApi(KEY, mock.fetchImpl);
+  const studio = { ...valid, scene: 'estudio', image: fakeJpeg(1280, 960) };
+  assert.equal((await app.post(studio)).status, 200);
+  assert.equal(mock.calls[0].body.image_config.aspect_ratio, '4:3');
+  assert.match(mock.calls[0].body.messages[0].content[0].text, /rough computer mock-up/);
+  assert.equal((await app.post({ ...studio, config: 'm=V20', image: fakeJpeg(960, 1280) })).status, 400);
+  await app.close();
 });
