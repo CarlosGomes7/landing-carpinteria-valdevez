@@ -37,7 +37,8 @@ let rooms = [];
 let swatchWood = '';
 let refreshPhoto = () => {};
 const stage = createStage($('#stage'), {
-  initialScene: params.get('amb'), onViewChange: () => refreshPhoto(),
+  initialScene: params.get('amb'), initialView: params.get('vista'),
+  onViewChange: () => { updateLinks(true); refreshPhoto(); },
   onSceneChange: () => { updateLinks(true); refreshPhoto(); },
 });
 
@@ -176,6 +177,7 @@ function shareUrl() {
   const url = new URL(location.pathname, location.origin);
   url.search = serializeConfig(cfg);
   if (stage.selectedRoom) url.searchParams.set('amb', stage.selectedRoom);
+  if (stage.isStudio) url.searchParams.set('vista', '3d');
   return url.href;
 }
 

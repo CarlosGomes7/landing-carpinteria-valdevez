@@ -9,7 +9,7 @@ import { mountDoor3d } from './door3d.js';
 const ZOOM = [0, .84, 1.65];
 const SHORT_NAMES = { entrada: 'Entrada', 'casa-doble': 'Entrada', 'reuniones-doble': 'Reuniones' };
 
-export function createStage(root, { initialScene, onSceneChange, onViewChange } = {}) {
+export function createStage(root, { initialScene, initialView, onSceneChange, onViewChange } = {}) {
   const main = root.querySelector('#scene-main');
   const strip = root.querySelector('#scene-strip');
   const preview = root.querySelector('#door-preview');
@@ -30,7 +30,7 @@ export function createStage(root, { initialScene, onSceneChange, onViewChange } 
     buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     if (view === 'studio' && !studio) studio = mountDoor3d(root.querySelector('#studio-view'));
     if (lastCfg) draw(lastCfg);
-    onViewChange?.();
+    if (lastCfg) onViewChange?.();
   }
   buttons.forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
   function setZoom(value) {
@@ -87,7 +87,10 @@ export function createStage(root, { initialScene, onSceneChange, onViewChange } 
       fitPlan();
       return;
     }
-    if (view === 'studio') { studio.draw(cfg).catch(() => setView('plan')); return; }
+    if (view === 'studio') {
+      studio.draw(cfg).catch(() => { if (view === 'studio' && lastCfg === cfg) setView('plan'); });
+      return;
+    }
     const list = scenesFor(cfg, scenes);
     if (!list.length) return;
     const scene = selectedScene(cfg);
@@ -110,6 +113,7 @@ export function createStage(root, { initialScene, onSceneChange, onViewChange } 
     if (!frame) frame = requestAnimationFrame(paint);
   }
 
+  if (initialView === '3d') setView('studio');
   loadScenes().then(list => {
     scenes = list;
     if (!list.length) {
@@ -121,6 +125,7 @@ export function createStage(root, { initialScene, onSceneChange, onViewChange } 
 
   return {
     draw,
+    get isStudio() { return view === 'studio'; },
     photoSample(cfg) {
       const photo = matchingSample(cfg);
       return view === 'photo' && photo && selectedScene(cfg)?.id === photo.room ? photo : null;

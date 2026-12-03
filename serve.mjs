@@ -9,6 +9,7 @@ const types = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.pdf': 'application/pdf',
+  '.glb': 'model/gltf-binary',
 };
 
 function serveStatic(req, res) {

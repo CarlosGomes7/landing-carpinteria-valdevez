@@ -62,8 +62,9 @@ function scenePhoto(scene, compact = false) {
 // volver a rasterizar una puerta por cada habitación o por un cambio de cantidad.
 const surfaces = new Map();
 const surfaceFields = ['model', 'leaves', 'width', 'height', 'profile', 'boards', 'glass', 'glassScope', 'stile', 'wood', 'finish', 'handle', 'metal', 'side', 'peephole', 'rows', 'cols', 'fill'];
+export const surfaceKey = cfg => surfaceFields.map(field => cfg[field]).join('|');
 export function doorSurface(cfg, height = 1400) {
-  const key = [height, ...surfaceFields.map(field => cfg[field])].join('|');
+  const key = height + '|' + surfaceKey(cfg);
   if (!surfaces.has(key)) {
     const result = textureData(cfg.wood).then(textureHref => {
       const width = Math.round(height * cfg.width / cfg.height);

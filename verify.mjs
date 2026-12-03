@@ -8,6 +8,10 @@ import { parseConfig, serializeConfig, defaultConfig, defaultWidth, normalize, w
 import { renderDoor } from './dist/puertas/render.js';
 import { sceneGeometry, frameScene, scenesFor } from './dist/puertas/scenes.js';
 import { PHOTO_SAMPLES, matchingSample } from './dist/puertas/samples.js';
+import { GLTFLoader } from './dist/puertas/vendor/three-r183/loaders/GLTFLoader.js';
+import { Vector3, Box3, Raycaster } from './dist/puertas/vendor/three-r183/three.module.min.js';
+import { doorObject } from './dist/puertas/studio-three.js';
+import { thicknessOf } from './dist/puertas/door3d.js';
 
 // Verify cursor mapping for wide, tablet and narrow cover crops.
 for (const [width,height] of [[1440,570],[1024,505],[390,405],[320,405],[1920,650]]) {
@@ -90,6 +94,7 @@ const resourceVersion = digest.digest('hex').slice(0, 12);
 const assetUrl = name => `/puertas/${name}?v=${resourceVersion}`;
 const imports = Object.fromEntries(resources.filter(name => name.endsWith('.js') && name !== 'configurator.js')
   .map(name => [`/puertas/${name}`, assetUrl(name)]));
+imports.three = '/puertas/vendor/three-r183/three.module.min.js';
 const versionedTags = [
   '  <!-- Recursos versionados del configurador -->',
   `  <link rel="stylesheet" href="${assetUrl('configurator.css')}">`,
@@ -157,6 +162,28 @@ for (const model of [...MODELS, LIBRE]) {
   }
 }
 assert(peepholes > 0, 'No se dibujó ninguna mirilla');
+const hardwareBytes = fs.readFileSync('dist/puertas/modelos/herrajes-v1.glb');
+const hardware = (await new GLTFLoader().parseAsync(hardwareBytes.buffer.slice(hardwareBytes.byteOffset, hardwareBytes.byteOffset + hardwareBytes.byteLength), '')).scene;
+for (const name of ['manilla', 'pomo', 'tirador_barra', 'tirador_pie', 'bisagra', 'mirilla']) assert(hardware.getObjectByName(name), name);
+for (const model of [...MODELS, LIBRE]) {
+  const cfg = normalize({ ...defaultConfig(model.id), glass: 'acanalado', glassScope: 'all', peephole: true });
+  const maps = renderDoor(cfg, { studio: true, photo: true, textureHref: '/puertas/texturas/cedro.webp', uid: 'test' });
+  assert(!/NaN|Infinity|undefined/.test(maps.height + maps.color), model.id);
+  // Un mapa plano basta para verificar contornos físicos, huecos y anclajes sin un navegador.
+  const pixel = { width: 1, height: 1 };
+  const door = doorObject(cfg, { ...maps, color: pixel, relief: pixel, edge: pixel, pixels: [255, 255, 255, 255] }, hardware, thicknessOf(cfg));
+  door.group.updateMatrixWorld(true);
+  const size = new Box3().setFromObject(door.group, true).getSize(new Vector3());
+  assert(Math.abs(size.y - cfg.height) < .01 && Math.abs(size.x - cfg.width) < 1 && size.z > thicknessOf(cfg), model.id);
+  for (const c of maps.openings) {
+    const origin = new Vector3(c.x + c.w / 2 - cfg.width / 2, cfg.height / 2 - c.y - c.h * .62, 32);
+    const hits = new Raycaster(origin, new Vector3(0, 0, -1)).intersectObject(door.group);
+    assert(hits.some(hit => hit.object.name === 'Vidrio'), model.id);
+    assert(hits.every(hit => !/^Hoja_.*_(frente|reverso)$/.test(hit.object.name)), `Madera sobre vidrio en ${model.id}`);
+  }
+  door.dispose();
+}
+console.log('PASS: geometría Three.js del catálogo y del diseño libre, huecos del vidrio, medidas y seis piezas GLB.');
 console.log(`PASS: configurador con ${MODELS.length} modelos, ${renders} renders SVG, ${scenes.length} ambientes, texturas, mirilla en madera (${peepholes} casos), URL compartible y entradas inválidas.`);
 
 console.log('PASS: 5 viewport coordinate mappings, bidirectional gaze, damping, anchors, local assets, WhatsApp links, Spanish metadata and motion preference hooks.');

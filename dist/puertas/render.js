@@ -39,7 +39,8 @@ export function renderDoor(cfg, opts = {}) {
 
   const fw = !thumb && !photo && cfg.frame ? 7 : 0;
   if (fw) drawFrame(ctx, W, H, fw);
-  drawHardware(ctx, W, H, st, leafW);
+  const fittings = hardwareLayout(ctx, W, H, st, leafW);
+  if (!opts.studio) drawHardware(ctx, fittings, W);
 
   const label = `Puerta ${model.name} en ${WOODS[cfg.wood].name}`;
   let defs = (thumb ? '' : metalDefs(uid, cfg.metal)) + glassDefs(uid) + bevelDef(uid) + ctx.clips.join('');
@@ -66,6 +67,21 @@ export function renderDoor(cfg, opts = {}) {
     defs += grainDefs(uid, tone, seedOf(cfg.wood));
     grainV = ` filter="url(#${uid}-gv)"`;
     grainH = ` filter="url(#${uid}-gh)"`;
+  }
+  if (opts.studio) {
+    const svg = (defs, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs>${defs}</defs>${body}</svg>`;
+    const openings = ctx.glassRects;
+    const holes = openings.map(c => {
+      const outline = c.leaf.leaf === 'arch' ? archD(c.x, c.y, c.w, c.h, Math.min(c.w, c.h) * .3) : rectD(c);
+      return `<path d="${outline}" fill="black"/>`;
+    }).join('');
+    const mask = `<mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">${rect(0, 0, W, H, 'fill="white"')}${holes}</mask>`;
+    const faces = V + afterV + Hb + afterH + ctx.braces.join('');
+    return {
+      color: svg(defs + mask, holes ? `<g mask="url(#cut)">${faces}</g>` : faces),
+      height: svg(reliefDefs(uid) + ctx.clips.join(''), ctx.R.join('')),
+      openings, fittings,
+    };
   }
   let box = model.track && !thumb && !photo ? { x: -W * 0.15 - 2, y: -16, w: W * 1.9 + 4, h: H + 18 } : { x: -fw - 2, y: -fw - 2, w: W + 2 * fw + 4, h: H + fw + 4 };
   let back = '';
@@ -150,7 +166,9 @@ function layoutNode(ctx, node, r, gap, mirror, depth, out, recordGaps) {
   const isRows = node.dir === 'rows';
   const items = !isRows && mirror ? [...node.items].reverse() : node.items;
   const total = items.reduce((sum, it) => sum + it.w, 0);
-  const free = (isRows ? r.h : r.w) - gap * (items.length - 1);
+  const span = isRows ? r.h : r.w;
+  const joint = Math.min(gap, span / (2 * items.length - 1));
+  const free = span - joint * (items.length - 1);
   let pos = isRows ? r.y : r.x;
   items.forEach((it, idx) => {
     const size = (free * it.w) / total;
@@ -159,11 +177,11 @@ function layoutNode(ctx, node, r, gap, mirror, depth, out, recordGaps) {
     pos += size;
     if (idx < items.length - 1) {
       if (isRows) {
-        ctx.H.push(rect(r.x, pos, r.w, gap, rail(ctx)));
-        R(ctx, rline(r.x, pos, r.x + r.w, pos, 0.25, '#666'), rline(r.x, pos + gap, r.x + r.w, pos + gap, 0.25, '#666'));
-        if (depth === 0 && recordGaps) ctx.gaps.push(pos + gap / 2);
+        ctx.H.push(rect(r.x, pos, r.w, joint, rail(ctx)));
+        R(ctx, rline(r.x, pos, r.x + r.w, pos, 0.25, '#666'), rline(r.x, pos + joint, r.x + r.w, pos + joint, 0.25, '#666'));
+        if (depth === 0 && recordGaps) ctx.gaps.push(pos + joint / 2);
       }
-      pos += gap;
+      pos += joint;
     }
   });
 }
@@ -416,8 +434,8 @@ function peepholeSpot(ctx, leafWidth, H) {
   return null;
 }
 
-function drawHardware(ctx, W, H, st, leafW) {
-  const { cfg, model, uid, thumb } = ctx;
+function hardwareLayout(ctx, W, H, st, leafW) {
+  const { cfg, model } = ctx;
   const y = H - Math.min(100, H * 0.5);
   const off = st ? Math.max(st / 2, 5.5) : 7;
   const len = model.pivot ? Math.min(120, H * 0.5) : Math.min(60, H * 0.3);
@@ -431,14 +449,16 @@ function drawHardware(ctx, W, H, st, leafW) {
     spots = [[W / 2 - off, -1], [W / 2 + off, 1]];
     hingeXs = [0.6, W - 0.6];
   }
+  const hinges = model.track || model.pivot ? [] : hingeXs.flatMap(x => [18, H / 2 - 4.5, H - 27].map(hy => [x, hy]));
+  const eye = cfg.peephole && !ctx.thumb ? peepholeSpot(ctx, cfg.leaves === 1 ? W : leafW, H) : null;
+  return { spots, y, len, hinges, eye };
+}
+
+function drawHardware(ctx, { spots, y, len, hinges, eye }, W) {
+  const { cfg, model, uid, thumb } = ctx;
   spots.forEach(([x, dir]) => ctx.hw.push(handle(uid, cfg.handle, x, y, dir, len, thumb)));
   if (thumb) return;
-  if (!model.track && !model.pivot) {
-    hingeXs.forEach(x => [18, H / 2 - 4.5, H - 27].forEach(hy => ctx.hw.push(hinge(uid, x, hy))));
-  }
-  if (cfg.peephole) {
-    const spot = peepholeSpot(ctx, cfg.leaves === 1 ? W : leafW, H);
-    if (spot) ctx.hw.push(peephole(uid, spot[0], spot[1]));
-  }
+  hinges.forEach(([x, hy]) => ctx.hw.push(hinge(uid, x, hy)));
+  if (eye) ctx.hw.push(peephole(uid, eye[0], eye[1]));
   if (model.track && !ctx.photo) ctx.hw.push(track(uid, W));
 }
