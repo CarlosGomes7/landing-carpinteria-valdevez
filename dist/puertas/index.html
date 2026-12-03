@@ -24,26 +24,26 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600&family=Libre+Caslon+Display&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="/styles.css">
   <!-- Recursos versionados del configurador -->
-  <link rel="stylesheet" href="/puertas/configurator.css?v=25b6955984db">
+  <link rel="stylesheet" href="/puertas/configurator.css?v=259e8d05ec8e">
   <script type="importmap">
   {
     "imports": {
-      "/puertas/ai-photo.js": "/puertas/ai-photo.js?v=25b6955984db",
-      "/puertas/catalog.js": "/puertas/catalog.js?v=25b6955984db",
-      "/puertas/door3d.js": "/puertas/door3d.js?v=25b6955984db",
-      "/puertas/render-parts.js": "/puertas/render-parts.js?v=25b6955984db",
-      "/puertas/render.js": "/puertas/render.js?v=25b6955984db",
-      "/puertas/samples.js": "/puertas/samples.js?v=25b6955984db",
-      "/puertas/scenes.js": "/puertas/scenes.js?v=25b6955984db",
-      "/puertas/stage.js": "/puertas/stage.js?v=25b6955984db",
-      "/puertas/state.js": "/puertas/state.js?v=25b6955984db",
-      "/puertas/studio-three.js": "/puertas/studio-three.js?v=25b6955984db",
-      "/puertas/watermark.js": "/puertas/watermark.js?v=25b6955984db",
+      "/puertas/ai-photo.js": "/puertas/ai-photo.js?v=259e8d05ec8e",
+      "/puertas/catalog.js": "/puertas/catalog.js?v=259e8d05ec8e",
+      "/puertas/door3d.js": "/puertas/door3d.js?v=259e8d05ec8e",
+      "/puertas/render-parts.js": "/puertas/render-parts.js?v=259e8d05ec8e",
+      "/puertas/render.js": "/puertas/render.js?v=259e8d05ec8e",
+      "/puertas/samples.js": "/puertas/samples.js?v=259e8d05ec8e",
+      "/puertas/scenes.js": "/puertas/scenes.js?v=259e8d05ec8e",
+      "/puertas/stage.js": "/puertas/stage.js?v=259e8d05ec8e",
+      "/puertas/state.js": "/puertas/state.js?v=259e8d05ec8e",
+      "/puertas/studio-three.js": "/puertas/studio-three.js?v=259e8d05ec8e",
+      "/puertas/watermark.js": "/puertas/watermark.js?v=259e8d05ec8e",
       "three": "/puertas/vendor/three-r183/three.module.min.js"
     }
   }
   </script>
-  <script type="module" src="/puertas/configurator.js?v=25b6955984db"></script>
+  <script type="module" src="/puertas/configurator.js?v=259e8d05ec8e"></script>
   <!-- Fin de recursos versionados -->
 </head>
 <body class="cfg-page">
@@ -55,6 +55,7 @@
     <symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="collapse" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/></symbol>
     <symbol id="sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
     <symbol id="reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4.6 15a8 8 0 1 0 1.9-8.4L4 10"/></symbol>
     <symbol id="room" viewBox="0 0 24 24"><path d="m3 11 9-7 9 7M5 10v10h14V10M10 20v-7h4v7"/></symbol>
@@ -91,19 +92,25 @@
           </div>
           <button type="button" class="cfg-ai-button" id="ai-photo" hidden><svg class="icon" aria-hidden="true"><use href="#sparkle"/></svg>Foto realista</button>
           </div>
-          <div id="studio-view" class="cfg-studio"></div>
-          <div class="cfg-scene-wrap">
-            <div id="scene-main" class="cfg-scene-main" role="img" aria-label="Vista de tu puerta en un ambiente"></div>
-            <div class="cfg-zoom" role="group" aria-label="Acercamiento de la puerta">
-              <button type="button" id="zoom-out" aria-label="Alejar la vista" title="Alejar"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button>
-              <button type="button" id="zoom-in" aria-label="Acercar para ver detalles" title="Acercar para ver detalles"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
+          <div class="cfg-visual-slot">
+            <div class="cfg-visual" id="stage-visual">
+              <button type="button" class="cfg-expand" aria-controls="stage-visual" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#expand"/></svg><span>Pantalla completa</span></button>
+              <div id="studio-view" class="cfg-studio"></div>
+              <div class="cfg-scene-wrap">
+                <div id="scene-main" class="cfg-scene-main" role="img" aria-label="Vista de tu puerta en un ambiente"></div>
+                <div class="cfg-zoom" role="group" aria-label="Acercamiento de la puerta">
+                  <button type="button" id="zoom-out" aria-label="Alejar la vista" title="Alejar"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button>
+                  <button type="button" id="zoom-in" aria-label="Acercar para ver detalles" title="Acercar para ver detalles"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
+                </div>
+              </div>
+              <div id="door-preview" class="cfg-preview" aria-live="polite"></div>
+              <div id="scene-strip" class="cfg-scene-strip" role="group" aria-label="Elegir ambiente"></div>
+              <div class="cfg-stage-bar">
+                <span>Pared del plano</span>
+                <span class="cfg-walls" id="wall-options" role="radiogroup" aria-label="Color de la pared en la vista previa"></span>
+              </div>
             </div>
-          </div>
-          <div id="door-preview" class="cfg-preview" aria-live="polite"></div>
-          <div id="scene-strip" class="cfg-scene-strip" role="group" aria-label="Elegir ambiente"></div>
-          <div class="cfg-stage-bar">
-            <span>Pared del plano</span>
-            <span class="cfg-walls" id="wall-options" role="radiogroup" aria-label="Color de la pared en la vista previa"></span>
+            <dialog class="cfg-display-dialog" aria-label="Vista de tu puerta en pantalla completa"></dialog>
           </div>
           <figcaption class="cfg-caption">
             <div><p class="cfg-summary-code" id="stage-code"></p><h2 id="design-name">Tu puerta</h2><p id="stage-material"></p></div>

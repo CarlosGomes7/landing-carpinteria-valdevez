@@ -33,28 +33,23 @@ async function doorAssets(cfg) {
   return { front: lastBitmap, wood };
 }
 
-/**
- * Dibuja la escena en un contexto 2D de tamaño (cw, ch).
- * @param {number} angle giro en grados (positivo = se ve el canto derecho)
- * @param {number} dpr densidad de píxeles, para que las cotas tengan un tamaño legible en pantalla
- */
-function framing(cw, ch, cfg, zoom) {
-  const distance = Math.max(cfg.width, cfg.height) * 3.2;
-  return { distance, focal: Math.min(ch * .73 / cfg.height, cw * .72 / cfg.width) * distance * zoom };
-}
-
 export function drawDoor3d(g, cw, ch, cfg, assets, angle, dpr = 1, zoom = 1) {
   const W = cfg.width;
   const H = cfg.height;
   const T = thicknessOf(cfg);
   const th = (angle * Math.PI) / 180;
   const sin = Math.sin(th), cos = Math.cos(th);
-  const { distance: D, focal: f } = framing(cw, ch, cfg, zoom);
+  // Dejamos sitio para las cotas en píxeles, también al pasar de una tarjeta a pantalla completa.
+  const fontPx = Math.round(Math.max(12.5 * dpr, Math.min(ch * .025, 18 * dpr)));
+  const D = Math.max(W, H) * 3.2;
+  const nearDepth = (Math.abs(sin) * (W + 18) + Math.abs(cos) * T) / 2;
+  const fitWidth = Math.max(cw * .35, cw - 9 * fontPx) / (W + 18);
+  const fitHeight = Math.max(ch * .4, ch - 3.6 * fontPx) / (H + 14);
+  const f = Math.min(fitWidth, fitHeight) * (D - nearDepth) * zoom;
+  const cx = cw / 2, cy = ch / 2 - fontPx * .25;
   const product = assets.engine?.render(cfg, assets.prepared, {
-    width: cw, height: ch, distance: D, focal: f, angle, thickness: T,
+    width: cw, height: ch, distance: D, focal: f, centerY: cy, angle, thickness: T,
   });
-  const cx = cw / 2;
-  const cy = ch * 0.52;
   const proj = ([x, y, z]) => {
     const depth = z - T / 2;
     const scale = f / (D - x * sin + depth * cos);
@@ -165,7 +160,6 @@ export function drawDoor3d(g, cw, ch, cfg, assets, angle, dpr = 1, zoom = 1) {
 
   // Cotas
   const ink = '#4a4038';
-  const fontPx = Math.round(Math.max(ch * 0.026, 12.5 * dpr));
   g.strokeStyle = ink;
   g.fillStyle = ink;
   g.lineWidth = Math.max(dpr, ch / 700);
@@ -209,8 +203,12 @@ export function mountDoor3d(host) {
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', 'Tu puerta en 3D con sus medidas. Arrastra o usa las flechas para girarla. Inicio restablece la vista.');
   const hint = Object.assign(document.createElement('span'), { className: 'door3d-hint', textContent: 'Arrastra para girar' });
+  const simple = Object.assign(document.createElement('span'), {
+    className: 'door3d-mode', textContent: 'Vista simplificada', hidden: true,
+    title: 'La puerta se muestra en modo compatible. Puedes girarla y acercarla.',
+  });
   const viewport = Object.assign(document.createElement('div'), { className: 'door3d-surface' });
-  viewport.replaceChildren(canvas, hint);
+  viewport.replaceChildren(canvas, hint, simple);
   const controls = Object.assign(document.createElement('div'), { className: 'door3d-controls' });
   controls.setAttribute('role', 'group');
   controls.setAttribute('aria-label', 'Controles de vista 3D');
@@ -274,7 +272,11 @@ export function mountDoor3d(host) {
     if (canvas.height !== height) canvas.height = height;
     try {
       drawDoor3d(context, width, height, cfg, assets, angle, dpr, zooms[zoom]);
-      host.dataset.renderer = assets.engine ? 'three' : 'canvas';
+      const renderer = assets.engine ? 'three' : 'canvas';
+      if (host.dataset.renderer !== renderer) {
+        host.dataset.renderer = renderer;
+        simple.hidden = renderer === 'three';
+      }
     } catch (error) {
       if (!assets.engine) throw error;
       useCanvas();

@@ -43,18 +43,25 @@ export async function doorMaps(cfg) {
   const scale = 1536 / Math.max(cfg.width, cfg.height);
   const w = Math.round(cfg.width * scale), h = Math.round(cfg.height * scale);
   const [color, relief] = await Promise.all([raster(surface.color, w, h), raster(surface.height, w, h)]);
+  const finish = FINISHES[cfg.finish];
+  const detail = relief.getContext('2d');
+  const pixels = detail.getImageData(0, 0, w, h).data;
+  // La talla da forma a la malla. La veta solo modula la luz sobre el acabado.
+  detail.save();
+  detail.globalCompositeOperation = 'multiply';
+  detail.globalAlpha = finish.type === 'paint' ? .025 : .14;
+  detail.drawImage(color, 0, 0);
+  detail.restore();
   const edge = Object.assign(document.createElement('canvas'), { width: 64, height: 768 });
   const g = edge.getContext('2d');
   g.drawImage(raw, 0, 0, raw.width * .10, raw.height, 0, 0, edge.width, edge.height);
-  const finish = FINISHES[cfg.finish];
   if (finish.color) {
     g.globalAlpha = finish.type === 'paint' ? .9 : Math.min(.9, finish.amount * 1.25);
     g.globalCompositeOperation = finish.type === 'paint' ? 'source-over' : 'multiply';
     g.fillStyle = finish.color;
     g.fillRect(0, 0, edge.width, edge.height);
   }
-  return { color, relief, edge, pixels: relief.getContext('2d').getImageData(0, 0, w, h).data,
-    openings: surface.openings, fittings: surface.fittings };
+  return { color, relief, edge, pixels, openings: surface.openings, fittings: surface.fittings };
 }
 
 function glassShape(c, cfg) {
@@ -170,9 +177,11 @@ export function doorObject(cfg, maps, library, thickness, anisotropy = 1) {
     if (color) map.colorSpace = THREE.SRGBColorSpace;
     return map;
   };
-  const wood = own(new THREE.MeshStandardMaterial({
+  const painted = FINISHES[cfg.finish].type === 'paint';
+  const wood = own(new THREE.MeshPhysicalMaterial({
     map: tex(maps.color, true), bumpMap: tex(maps.relief), bumpScale: .55,
-    roughness: FINISHES[cfg.finish].type === 'paint' ? .33 : .48, alphaTest: .46,
+    roughness: painted ? .38 : .55, clearcoat: painted ? .36 : .22,
+    clearcoatRoughness: painted ? .31 : .43, alphaTest: .46,
   }));
   const edge = own(new THREE.MeshStandardMaterial({ map: tex(maps.edge, true), roughness: wood.roughness, side: THREE.DoubleSide }));
   const metal = own(new THREE.MeshStandardMaterial({
@@ -252,16 +261,20 @@ export function createStudio(onContextLost) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
-  const room = new RoomEnvironment();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const reflections = pmrem.fromScene(room, .04);
-  scene.environment = reflections.texture;
-  scene.environmentIntensity = .72;
-  room.dispose();
-  pmrem.dispose();
-  const key = new THREE.DirectionalLight(0xffefdf, 2.0);
-  key.position.set(-220, 265, 230);
-  const fill = new THREE.DirectionalLight(0xf1f4ff, .85);
+  let reflections;
+  if (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')) {
+    const room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
+    try {
+      reflections = pmrem.fromScene(room, .04);
+      scene.environment = reflections.texture;
+      scene.environmentIntensity = .65;
+    } catch { /* La iluminación directa también funciona sin el mapa de reflejos. */ }
+    finally { room.dispose(); pmrem.dispose(); }
+  }
+  if (!reflections) scene.add(new THREE.HemisphereLight(0xfff6ea, 0x927e6b, 1.25));
+  const key = new THREE.DirectionalLight(0xfff1df, 2.4);
+  key.position.set(-280, 210, 155);
+  const fill = new THREE.DirectionalLight(0xf1f4ff, .9);
   fill.position.set(140, 80, -155);
   scene.add(key, fill);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -269,7 +282,7 @@ export function createStudio(onContextLost) {
   renderer.domElement.addEventListener('webglcontextlost', () => {
     available = false;
     current?.dispose();
-    reflections.dispose();
+    reflections?.dispose();
     onContextLost();
   });
   return {
@@ -279,7 +292,7 @@ export function createStudio(onContextLost) {
       const [maps, hardware] = await Promise.all([doorMaps(cfg), library]);
       return { maps, hardware };
     },
-    render(cfg, { maps, hardware }, { width, height, distance, focal, angle, thickness }) {
+    render(cfg, { maps, hardware }, { width, height, distance, focal, centerY, angle, thickness }) {
       if (!available) throw Error('WebGL no está disponible');
       if (lastMaps !== maps) {
         const next = doorObject(cfg, maps, hardware, thickness, anisotropy);
@@ -295,7 +308,7 @@ export function createStudio(onContextLost) {
       camera.near = 1;
       camera.far = distance * 3;
       camera.updateProjectionMatrix();
-      camera.projectionMatrix.elements[9] = .04;
+      camera.projectionMatrix.elements[9] = 2 * centerY / height - 1;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       current.group.rotation.y = -THREE.MathUtils.degToRad(angle);
       renderer.render(scene, camera);

@@ -35,7 +35,7 @@
 .cfg-ai-button:hover { background: #f2ead9; }
 .cfg-ai-button:disabled { opacity: .6; cursor: progress; }
 .cfg-scene-wrap { position: relative; }
-.cfg-scene-main, .cfg-preview, .door3d-surface { position: relative; height: clamp(300px, min(39vw, 54svh), 530px); overflow: hidden; }
+.cfg-scene-main, .cfg-preview { position: relative; height: clamp(300px, min(39vw, 54svh), 530px); overflow: hidden; }
 .cfg-scene-main { background: #d6c9b5; }
 .scene-art, .door3d-canvas { display: block; width: 100%; height: 100%; }
 .scene .scene-art { position: absolute; inset: 0; }
@@ -62,7 +62,8 @@
 .cfg-stage:not([data-view="studio"]) .cfg-studio,
 .cfg-stage:not([data-view="plan"]) :is(.cfg-preview, .cfg-stage-bar),
 .cfg-stage[data-view="plan"] .cfg-ai-button { display: none; }
-.cfg-studio { background: #e6ded0; }
+.cfg-studio { display: grid; grid-template-rows: auto auto; background: #e6ded0; }
+.door3d-surface { position: relative; height: clamp(340px, 58svh, 640px); overflow: hidden; }
 .door3d-canvas { cursor: grab; touch-action: pinch-zoom; user-select: none; }
 .door3d-canvas:active { cursor: grabbing; }
 .door3d-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
@@ -73,6 +74,19 @@
 .door3d-controls button:disabled { color: var(--ink-soft); opacity: .4; cursor: default; }
 .door3d-controls button:not(:disabled):hover { background: #eee8dd; }
 .door3d-hint { position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 20px; background: #fffdf8e8; font-size: 12px; pointer-events: none; }
+.door3d-mode { position: absolute; left: 12px; top: max(13px, env(safe-area-inset-top)); padding: 3px 8px; border-radius: 12px; color: var(--ink-soft); background: #fffdf8e8; font-size: 11px; }
+.cfg-visual { position: relative; }
+.cfg-expand { position: absolute; z-index: 2; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: 1px solid #cbbfa9; border-radius: 24px; color: var(--ink); background: #fffdf8f5; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cfg-expand:hover { background: #fff; }
+.cfg-expand .icon { width: 16px; height: 16px; }
+.cfg-display-dialog { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--panel); }
+.cfg-display-dialog::backdrop { background: var(--panel); }
+html:has(.cfg-display-dialog[open]) { overflow: hidden; }
+.cfg-visual.is-expanded { display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--panel); }
+.cfg-visual.is-expanded :is(.cfg-scene-wrap, .cfg-preview, .cfg-studio) { flex: 1 1 0; height: auto; min-height: 0; }
+.cfg-visual.is-expanded .cfg-studio { grid-template-rows: minmax(0, 1fr) auto; }
+.cfg-visual.is-expanded :is(.door3d-surface, .cfg-scene-main) { height: 100%; min-height: 0; }
+.cfg-visual.is-expanded :is(.door3d-controls, .cfg-scene-strip, .cfg-stage-bar) { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
 .cfg-caption { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: clamp(14px, 1.6vw, 24px); }
 .cfg-summary-code, .model-code { color: var(--olive); font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
 .cfg-caption h2 { margin: 4px 0; font-size: clamp(27px, 2.4vw, 39px); letter-spacing: -.035em; }
@@ -183,7 +197,7 @@
 
 @media (min-width: 901px) {
   .cfg-intro { padding-block: clamp(20px, 2.8vh, 34px); }
-  .cfg-scene-main, .cfg-preview, .door3d-surface { height: clamp(282px, min(40vw, calc(100svh - 415px)), 520px); }
+  .cfg-scene-main, .cfg-preview { height: clamp(282px, min(40vw, calc(100svh - 415px)), 520px); }
 }
 @media (min-width: 901px) and (min-height: 640px) {
   .cfg-viewer:has(.cfg-summary:not([open])) { position: sticky; top: 12px; }
@@ -199,7 +213,8 @@
   .cfg-intro { padding: 24px 5px 20px; }
   .cfg-intro p { font-size: 14px; }
   .cfg-layout { grid-template-columns: minmax(0,1fr); gap: 16px; }
-  .cfg-scene-main, .door3d-surface, .cfg-preview { height: clamp(236px, min(66vw, 49svh), 420px); }
+  .cfg-scene-main, .cfg-preview { height: clamp(236px, min(66vw, 49svh), 420px); }
+  .door3d-surface { height: clamp(275px, min(95vw, 57svh), 510px); }
   .cfg-caption .button { display: none; }
   .model-thumb { height: clamp(118px, 20vw, 165px); }
   .cfg-mobilebar { position: fixed; inset: auto 0 0; z-index: 24; display: flex; justify-content: center; gap: 8px; padding: 8px 3% calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: #f8f5eef5; }

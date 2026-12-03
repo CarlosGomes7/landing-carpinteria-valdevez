@@ -9,6 +9,46 @@ import { mountDoor3d } from './door3d.js';
 const ZOOM = [0, .84, 1.65];
 const SHORT_NAMES = { entrada: 'Entrada', 'casa-doble': 'Entrada', 'reuniones-doble': 'Reuniones' };
 
+function enableFullscreen(view, dialog) {
+  const slot = view.parentElement, button = view.querySelector('.cfg-expand');
+  const label = button.querySelector('span'), icon = button.querySelector('use');
+  let expanded = false, requesting = false;
+  function sync() {
+    const next = document.fullscreenElement === view || dialog.open;
+    if (next === expanded) return;
+    expanded = next;
+    view.classList.toggle('is-expanded', expanded);
+    label.textContent = expanded ? 'Salir de pantalla completa' : 'Pantalla completa';
+    icon.setAttribute('href', expanded ? '#collapse' : '#expand');
+    button.setAttribute('aria-expanded', String(expanded));
+    button.focus({ preventScroll: true });
+  }
+  document.addEventListener('fullscreenchange', sync);
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    dialog.before(view);
+    slot.style.removeProperty('min-height');
+    sync();
+  });
+  button.addEventListener('click', async () => {
+    if (requesting) return;
+    if (dialog.open) { dialog.close(); return; }
+    if (document.fullscreenElement === view) { await document.exitFullscreen().catch(() => {}); return; }
+    requesting = true;
+    try {
+      if (document.fullscreenEnabled && view.requestFullscreen) {
+        try { await view.requestFullscreen(); sync(); return; }
+        catch { /* Los móviles y páginas incrustadas también pueden ampliar el visor dentro de la página. */ }
+      }
+      // Mantenemos el mismo visor y reservamos su espacio para volver al mismo lugar.
+      slot.style.minHeight = `${view.offsetHeight}px`;
+      dialog.showModal();
+      dialog.append(view);
+      sync();
+    } finally { requesting = false; }
+  });
+}
+
 export function createStage(root, { initialScene, initialView, onSceneChange, onViewChange } = {}) {
   const main = root.querySelector('#scene-main');
   const strip = root.querySelector('#scene-strip');
@@ -23,6 +63,7 @@ export function createStage(root, { initialScene, initialView, onSceneChange, on
   let roomId, drawMain, studio, lastCfg;
   let thumbs = [];
   let frame = 0;
+  enableFullscreen(root.querySelector('#stage-visual'), root.querySelector('.cfg-display-dialog'));
 
   function setView(next) {
     view = next;
